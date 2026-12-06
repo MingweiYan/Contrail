@@ -67,7 +67,9 @@ void main() {
       sl.registerSingleton<HabitService>(HabitService());
       mockUpdateHabitUseCase = MockUpdateHabitUseCase();
       refreshCalled = false;
-      when(() => mockUpdateHabitUseCase.execute(any())).thenAnswer((_) async {});
+      when(
+        () => mockUpdateHabitUseCase.execute(any()),
+      ).thenAnswer((_) async {});
     });
 
     tearDown(() async {
@@ -126,6 +128,50 @@ void main() {
       await tester.pumpAndSettle();
 
       verify(() => mockUpdateHabitUseCase.execute(habit)).called(1);
+      expect(refreshCalled, isTrue);
+    });
+
+    testWidgets('调整时长不会覆盖已选择的补录日期和开始时间', (tester) async {
+      final now = DateTime.now();
+      final selectedDate = DateTime(
+        now.year,
+        now.month,
+        now.day,
+      ).subtract(const Duration(days: 1));
+      const selectedTime = TimeOfDay(hour: 8, minute: 15);
+      final expectedStartTime = DateTime(
+        selectedDate.year,
+        selectedDate.month,
+        selectedDate.day,
+        selectedTime.hour,
+        selectedTime.minute,
+      );
+      final habit = Habit(id: '1', name: '阅读', trackTime: true);
+
+      await pumpDialog(tester, habits: [habit]);
+      await selectHabit(tester, '阅读');
+
+      final dynamic dialogState = tester.state(
+        find.byType(SupplementCheckInDialog),
+      );
+      dialogState.selectedDate = selectedDate;
+      dialogState.selectedTime = selectedTime;
+
+      await tester.ensureVisible(find.byType(Slider));
+      await tester.drag(find.byType(Slider), const Offset(120, 0));
+      await tester.pumpAndSettle();
+
+      expect(dialogState.durationMinutes, isNot(30));
+      expect(dialogState.selectedDate, selectedDate);
+      expect(dialogState.selectedTime, selectedTime);
+
+      await tester.ensureVisible(find.text('确认'));
+      await tester.tap(find.text('确认'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockUpdateHabitUseCase.execute(habit)).called(1);
+      expect(habit.trackingDurations.keys, contains(expectedStartTime));
+      expect(habit.trackingDurations[expectedStartTime], isNotEmpty);
       expect(refreshCalled, isTrue);
     });
   });

@@ -61,7 +61,6 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
   Habit? selectedHabit;
   late DateTime selectedDate;
   late TimeOfDay selectedTime;
-  late DateTime defaultEndDateTime;
   int durationMinutes = 30; // 默认时长30分钟
 
   Future<bool> _showRepeatCompletionConfirmation(Habit habit) async {
@@ -92,13 +91,13 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
   @override
   void initState() {
     super.initState();
-    defaultEndDateTime = DateTime.now();
-    _updateStartDateTime();
+    _initializeStartDateTime();
   }
 
-  void _updateStartDateTime() {
-    final startDateTime =
-        defaultEndDateTime.subtract(Duration(minutes: durationMinutes));
+  void _initializeStartDateTime() {
+    final startDateTime = DateTime.now().subtract(
+      Duration(minutes: durationMinutes),
+    );
     selectedDate = DateTime(
       startDateTime.year,
       startDateTime.month,
@@ -454,7 +453,6 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                         onChanged: (double value) {
                           setState(() {
                             durationMinutes = value.toInt();
-                            _updateStartDateTime();
                           });
                         },
                         activeColor: ThemeHelper.onPrimary(context),
