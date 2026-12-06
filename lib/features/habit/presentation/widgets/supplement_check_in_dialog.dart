@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:contrail/shared/models/habit.dart';
 import 'package:contrail/shared/utils/theme_helper.dart';
 import 'package:contrail/features/habit/domain/use_cases/update_habit_use_case.dart';
 import 'package:contrail/shared/utils/logger.dart';
-import 'package:contrail/features/statistics/presentation/providers/statistics_provider.dart';
 import 'package:contrail/core/di/injection_container.dart';
 import 'package:contrail/shared/services/habit_service.dart';
 import 'package:contrail/shared/utils/page_layout_constants.dart';
@@ -19,12 +17,12 @@ class SupplementCheckInDialog extends StatefulWidget {
   final BuildContext parentContext; // 用于访问Provider
 
   const SupplementCheckInDialog({
-    Key? key,
+    super.key,
     required this.habits,
     required this.updateHabitUseCase,
     required this.onRefresh,
     required this.parentContext,
-  }) : super(key: key);
+  });
 
   /// 静态方法，用于显示对话框
   static void show({
@@ -144,7 +142,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
       final shouldContinue = await _showRepeatCompletionConfirmation(
         selectedHabit!,
       );
-      if (!shouldContinue) {
+      if (!mounted || !shouldContinue) {
         return;
       }
     }
@@ -157,21 +155,20 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
     );
     try {
       await widget.updateHabitUseCase.execute(selectedHabit!);
+      if (!mounted || !widget.parentContext.mounted) {
+        return;
+      }
       Navigator.pop(context);
       ScaffoldMessenger.of(
         widget.parentContext,
       ).showSnackBar(SnackBar(content: Text('${selectedHabit!.name} 补充记录成功')));
       // 重新加载习惯列表
       widget.onRefresh();
-
-      // 通知StatisticsProvider更新数据，确保统计页面能及时刷新
-      final statisticsProvider = Provider.of<StatisticsProvider>(
-        widget.parentContext,
-        listen: false,
-      );
-      statisticsProvider.notifyListeners();
     } catch (e) {
       logger.error('更新习惯失败', e);
+      if (!widget.parentContext.mounted) {
+        return;
+      }
       ScaffoldMessenger.of(
         widget.parentContext,
       ).showSnackBar(SnackBar(content: Text('补充记录失败: ${e.toString()}')));
@@ -193,7 +190,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
             end: Alignment.bottomRight,
             colors: [
               Theme.of(context).colorScheme.primary,
-              Theme.of(context).colorScheme.primary.withOpacity(0.8),
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.8),
             ],
           ),
           borderRadius: BorderRadius.circular(
@@ -231,7 +228,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
               SizedBox(height: SupplementCheckInDialogConstants.labelSpacing),
               Container(
                 decoration: BoxDecoration(
-                  color: ThemeHelper.onPrimary(context).withOpacity(0.15),
+                  color: ThemeHelper.onPrimary(context).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(
                     SupplementCheckInDialogConstants.dropdownBorderRadius,
                   ),
@@ -241,7 +238,9 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                   hint: Text(
                     '选择习惯',
                     style: TextStyle(
-                      color: ThemeHelper.onPrimary(context).withOpacity(0.7),
+                      color: ThemeHelper.onPrimary(
+                        context,
+                      ).withValues(alpha: 0.7),
                     ),
                   ),
                   value: selectedHabit,
@@ -262,7 +261,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                   isExpanded: true,
                   dropdownColor: Theme.of(
                     context,
-                  ).colorScheme.primary.withOpacity(0.9),
+                  ).colorScheme.primary.withValues(alpha: 0.9),
                   icon: Icon(
                     Icons.arrow_drop_down,
                     color: ThemeHelper.onPrimary(context),
@@ -289,7 +288,9 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     style: TextStyle(
                       fontSize:
                           SupplementCheckInDialogConstants.timeLabelFontSize,
-                      color: ThemeHelper.onPrimary(context).withOpacity(0.8),
+                      color: ThemeHelper.onPrimary(
+                        context,
+                      ).withValues(alpha: 0.8),
                     ),
                   ),
                   ElevatedButton(
@@ -327,7 +328,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ThemeHelper.onPrimary(
                         context,
-                      ).withOpacity(0.2),
+                      ).withValues(alpha: 0.2),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           SupplementCheckInDialogConstants.buttonBorderRadius,
@@ -362,7 +363,9 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     style: TextStyle(
                       fontSize:
                           SupplementCheckInDialogConstants.timeLabelFontSize,
-                      color: ThemeHelper.onPrimary(context).withOpacity(0.8),
+                      color: ThemeHelper.onPrimary(
+                        context,
+                      ).withValues(alpha: 0.8),
                     ),
                   ),
                   ElevatedButton(
@@ -396,7 +399,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ThemeHelper.onPrimary(
                         context,
-                      ).withOpacity(0.2),
+                      ).withValues(alpha: 0.2),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           SupplementCheckInDialogConstants.buttonBorderRadius,
@@ -429,7 +432,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     SizedBox(height: ScreenUtil().setHeight(8)),
                     SliderTheme(
                       data: SliderTheme.of(context).copyWith(
-                        showValueIndicator: ShowValueIndicator.always,
+                        showValueIndicator: ShowValueIndicator.onDrag,
                         valueIndicatorColor: ThemeHelper.onPrimary(context),
                         valueIndicatorTextStyle: TextStyle(
                           color: Theme.of(context).colorScheme.primary,
@@ -442,7 +445,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                         ),
                         overlayColor: ThemeHelper.onPrimary(
                           context,
-                        ).withOpacity(0.12),
+                        ).withValues(alpha: 0.12),
                       ),
                       child: Slider(
                         value: durationMinutes.toDouble(),
@@ -458,7 +461,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                         activeColor: ThemeHelper.onPrimary(context),
                         inactiveColor: ThemeHelper.onPrimary(
                           context,
-                        ).withOpacity(0.3),
+                        ).withValues(alpha: 0.3),
                       ),
                     ),
                     Center(
@@ -484,7 +487,7 @@ class _SupplementCheckInDialogState extends State<SupplementCheckInDialog> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ThemeHelper.onPrimary(
                         context,
-                      ).withOpacity(0.2),
+                      ).withValues(alpha: 0.2),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           ScreenUtil().setWidth(12),
