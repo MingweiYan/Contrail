@@ -232,6 +232,36 @@ class BaseStatsProvider with ChangeNotifier {
     }
   }
 
+  /// 固定自然周期模式下，是否还能向当前周/月/年靠近。
+  /// 与 [canGoNextTimeUnit] 不同，抵达当前周期后不会再进入滚动窗口。
+  bool get canGoNextNaturalTimeUnit {
+    final now = DateTime.now();
+    switch (_selectedPeriod) {
+      case 'year':
+        return _selectedYear < now.year;
+      case 'month':
+        final selectedMonthStart = DateTime(_selectedYear, _selectedMonth, 1);
+        final currentMonthStart = DateTime(now.year, now.month, 1);
+        return selectedMonthStart.isBefore(currentMonthStart);
+      case 'week':
+      default:
+        final selectedWeekRange = TimeManagementUtil.getWeekDateRange(
+          _selectedYear,
+          _selectedWeek,
+          weekStartDay: WeekStartDay.monday,
+        );
+        final currentWeekRange = TimeManagementUtil.getWeekDateRange(
+          now.year,
+          TimeManagementUtil.getWeekNumber(
+            now,
+            weekStartDay: WeekStartDay.monday,
+          ),
+          weekStartDay: WeekStartDay.monday,
+        );
+        return selectedWeekRange.start.isBefore(currentWeekRange.start);
+    }
+  }
+
   /// 判断当前选中的周期是否刚好就是"本周/本月/本年"。
   bool get _isOnCurrentNaturalPeriod {
     final now = DateTime.now();
@@ -276,6 +306,25 @@ class BaseStatsProvider with ChangeNotifier {
           weekStartDay: WeekStartDay.monday,
         );
     }
+  }
+
+  /// 获取趋势视图在「最近」或「固定」设置下应展示的日期范围。
+  /// 最近模式始终以今天为结尾；固定模式返回完整自然周、月或年。
+  DateTimeRange getTrendDateRange({required bool useRecentRange}) {
+    if (!useRecentRange) {
+      return getSelectedDateRange();
+    }
+
+    final today = TimeManagementUtil.dateOnly(DateTime.now());
+    final days = switch (_selectedPeriod) {
+      'month' => 30,
+      'year' => 365,
+      _ => 7,
+    };
+    return DateTimeRange(
+      start: TimeManagementUtil.addCalendarDays(today, -(days - 1)),
+      end: today,
+    );
   }
 
   /// 获取图表/趋势要使用的日期范围。

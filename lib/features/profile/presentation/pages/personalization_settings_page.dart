@@ -175,6 +175,94 @@ class _PersonalizationSettingsPageState
                           radius: PersonalizationSettingsPageConstants
                               .containerBorderRadius,
                         ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '趋势时间范围',
+                              style: TextStyle(
+                                fontSize: PersonalizationSettingsPageConstants
+                                    .titleFontSize,
+                                fontWeight: FontWeight.w800,
+                                color: ThemeHelper.onBackground(context),
+                              ),
+                            ),
+                            SizedBox(
+                              height: PersonalizationSettingsPageConstants
+                                  .titleDescriptionSpacing,
+                            ),
+                            Text(
+                              provider.trendDateRangeMode ==
+                                      TrendDateRangeMode.recent
+                                  ? '从今天向前查看最近一周、一月或一年，范围会每天更新'
+                                  : '按自然周、自然月或自然年查看固定的绝对时间范围',
+                              style: TextStyle(
+                                fontSize: PersonalizationSettingsPageConstants
+                                    .descriptionFontSize,
+                                height: 1.5,
+                                color: ThemeHelper.onBackground(
+                                  context,
+                                ).withValues(alpha: 0.7),
+                              ),
+                            ),
+                            SizedBox(
+                              height: PersonalizationSettingsPageConstants
+                                  .descriptionOptionsSpacing,
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildOptionTile(
+                                    context,
+                                    key: const ValueKey(
+                                      'trend-range-recent-option',
+                                    ),
+                                    label: '最近',
+                                    selected:
+                                        provider.trendDateRangeMode ==
+                                        TrendDateRangeMode.recent,
+                                    onTap: () => provider.setTrendDateRangeMode(
+                                      TrendDateRangeMode.recent,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: PersonalizationSettingsPageConstants
+                                      .optionsSpacing,
+                                ),
+                                Expanded(
+                                  child: _buildOptionTile(
+                                    context,
+                                    key: const ValueKey(
+                                      'trend-range-fixed-option',
+                                    ),
+                                    label: '固定',
+                                    selected:
+                                        provider.trendDateRangeMode ==
+                                        TrendDateRangeMode.fixed,
+                                    onTap: () => provider.setTrendDateRangeMode(
+                                      TrendDateRangeMode.fixed,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: PersonalizationSettingsPageConstants
+                            .containerBottomMargin,
+                      ),
+                      Container(
+                        width: double.infinity,
+                        padding: PersonalizationSettingsPageConstants
+                            .containerPadding,
+                        decoration: ThemeHelper.panelDecoration(
+                          context,
+                          radius: PersonalizationSettingsPageConstants
+                              .containerBorderRadius,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -284,6 +372,7 @@ class _PersonalizationSettingsPageState
 
   Widget _buildOptionTile(
     BuildContext context, {
+    Key? key,
     required String label,
     required bool selected,
     required VoidCallback onTap,
@@ -292,6 +381,7 @@ class _PersonalizationSettingsPageState
     return Material(
       color: Colors.transparent,
       child: InkWell(
+        key: key,
         onTap: onTap,
         borderRadius: BorderRadius.circular(
           PersonalizationSettingsPageConstants.radioBorderRadius,

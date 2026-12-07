@@ -53,6 +53,8 @@ class _StatisticsChartWidgetState extends State<StatisticsChartWidget> {
     final titles = chartAdapter.generateRollingTitles(
       widget.selectedPeriod,
       endDate: widget.rollingRange.end,
+      range: widget.rollingRange,
+      weekStartDay: widget.weekStartDay,
     );
     final completionTitles = chartAdapter.generateCompletionRateTitles(
       widget.selectedPeriod,
@@ -90,6 +92,8 @@ class _StatisticsChartWidgetState extends State<StatisticsChartWidget> {
         'count',
         widget.selectedPeriod,
         endDate: widget.rollingRange.end,
+        range: widget.rollingRange,
+        weekStartDay: widget.weekStartDay,
       );
       return _createLineChartBarData(
         data,
@@ -107,6 +111,8 @@ class _StatisticsChartWidgetState extends State<StatisticsChartWidget> {
         'time',
         widget.selectedPeriod,
         endDate: widget.rollingRange.end,
+        range: widget.rollingRange,
+        weekStartDay: widget.weekStartDay,
       );
       return _createLineChartBarData(
         data,
@@ -468,6 +474,8 @@ class _StatisticsChartWidgetState extends State<StatisticsChartWidget> {
                       touchedSpot.y,
                       widget.selectedPeriod,
                       endDate: widget.rollingRange.end,
+                      range: widget.rollingRange,
+                      weekStartDay: widget.weekStartDay,
                     );
               return LineTooltipItem(
                 '$habitName  $text\n',

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:contrail/features/statistics/presentation/providers/statistics_provider.dart';
 import 'package:contrail/shared/models/habit.dart';
 import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/utils/time_management_util.dart';
 
 void main() {
   group('StatisticsProvider', () {
@@ -16,6 +17,37 @@ void main() {
       expect(provider.detailSelectedYear, isNotNull);
       expect(provider.detailSelectedMonth, isNotNull);
       expect(provider.isHabitVisible, isNull);
+    });
+
+    test('最近模式应从今天向前生成一周、一月和一年范围', () {
+      final today = TimeManagementUtil.dateOnly(DateTime.now());
+      final expectations = {'week': 7, 'month': 30, 'year': 365};
+
+      for (final entry in expectations.entries) {
+        provider.setTrendSelectedPeriod(entry.key);
+        final range = provider.getTrendDateRange(useRecentRange: true);
+
+        expect(range.end, today);
+        expect(
+          range.start,
+          TimeManagementUtil.addCalendarDays(today, -(entry.value - 1)),
+        );
+      }
+    });
+
+    test('固定模式应返回完整自然月和自然年', () {
+      provider.setTrendSelectedPeriod('month');
+      provider.setTrendSelectedYear(2024);
+      provider.setTrendSelectedMonth(2);
+
+      final monthRange = provider.getTrendDateRange(useRecentRange: false);
+      expect(monthRange.start, DateTime(2024, 2, 1));
+      expect(monthRange.end, DateTime(2024, 2, 29));
+
+      provider.setTrendSelectedPeriod('year');
+      final yearRange = provider.getTrendDateRange(useRecentRange: false);
+      expect(yearRange.start, DateTime(2024, 1, 1));
+      expect(yearRange.end, DateTime(2024, 12, 31));
     });
 
     test('应该能设置明细视图的年份', () {

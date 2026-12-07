@@ -222,15 +222,17 @@ void main() {
       }
     });
 
-    test('generateRollingTitles month 应返回 30 个标签（首尾 + 每 5 天可见）', () {
-      final titles = adapter.generateRollingTitles('month');
-      expect(titles.length, 30);
-      // 首尾必须可见
-      expect(titles[0].isNotEmpty, true);
-      expect(titles[29].isNotEmpty, true);
-      // 可见标签数量应为 首/尾 + 每 5 天 的并集（允许首尾与 %5 重合，去重后至少 7 个、最多 8 个）
-      final visibleCount = titles.where((t) => t.isNotEmpty).length;
-      expect(visibleCount >= 6 && visibleCount <= 8, true);
+    test('generateRollingTitles month 应按周分桶生成标签', () {
+      final titles = adapter.generateRollingTitles(
+        'month',
+        range: DateTimeRange(
+          start: DateTime(2026, 4, 1),
+          end: DateTime(2026, 4, 30),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      expect(titles, ['4/1-5', '4/6-12', '4/13-19', '4/20-26', '4/27-30']);
     });
 
     test('generateRollingTitles year 应返回 12 个标签（稀疏 M月 格式）', () {
@@ -474,18 +476,33 @@ void main() {
       expect(spots[0].y, 0.0);
     });
 
-    test('generateRollingTrendSpots month count 应返回 30 个点', () {
+    test('generateRollingTrendSpots month count 应按周聚合', () {
       final habit = Habit(
         id: 'test',
         name: '测试习惯',
         colorValue: Colors.blue.toARGB32(),
         icon: 'run',
+        dailyCompletionStatus: {
+          DateTime(2026, 4, 1): true,
+          DateTime(2026, 4, 5): true,
+          DateTime(2026, 4, 6): true,
+        },
       );
-      final spots = adapter.generateRollingTrendSpots(habit, 'count', 'month');
-      expect(spots.length, 30);
-      for (final s in spots) {
-        expect(s.y, 0.0);
-      }
+      final spots = adapter.generateRollingTrendSpots(
+        habit,
+        'count',
+        'month',
+        range: DateTimeRange(
+          start: DateTime(2026, 4, 1),
+          end: DateTime(2026, 4, 30),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      expect(spots.length, 5);
+      expect(spots[0].y, 2.0);
+      expect(spots[1].y, 1.0);
+      expect(spots.skip(2).every((spot) => spot.y == 0), true);
     });
 
     test('generateRollingTrendSpots year count 应返回 12 个点（按月聚合）', () {
@@ -526,6 +543,11 @@ void main() {
         habit,
         'time',
         'month',
+        range: DateTimeRange(
+          start: DateTime(2026, 4, 1),
+          end: DateTime(2026, 4, 30),
+        ),
+        weekStartDay: WeekStartDay.monday,
       );
       final yearSpots = adapter.generateRollingTrendSpots(
         habit,
@@ -533,7 +555,7 @@ void main() {
         'year',
       );
       expect(weekSpots.length, 7);
-      expect(monthSpots.length, 30);
+      expect(monthSpots.length, 5);
       expect(yearSpots.length, 12);
       for (final s in [...weekSpots, ...monthSpots, ...yearSpots]) {
         expect(s.y, 0.0);
@@ -547,10 +569,16 @@ void main() {
 
       final monthLabel = adapter.getRollingTooltipLabel(
         'time',
-        29,
+        0,
         15.0,
         'month',
+        range: DateTimeRange(
+          start: DateTime(2026, 4, 1),
+          end: DateTime(2026, 4, 30),
+        ),
+        weekStartDay: WeekStartDay.monday,
       );
+      expect(monthLabel.contains('4/1-5'), true);
       expect(monthLabel.contains('分钟'), true);
 
       final yearLabel = adapter.getRollingTooltipLabel(

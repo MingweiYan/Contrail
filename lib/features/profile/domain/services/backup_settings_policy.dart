@@ -15,6 +15,7 @@ abstract final class BackupSettingsPolicy {
     'customThemePalette',
     'themeOrder',
     'weekStartDay',
+    'trend_date_range_mode',
     'custom_colors',
   ];
 

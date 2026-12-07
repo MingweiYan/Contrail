@@ -8,6 +8,7 @@ void main() {
     SharedPreferences.setMockInitialValues({
       'username': '测试用户',
       'themeMode': 'dark',
+      'trend_date_range_mode': 'fixed',
       'custom_colors': ['1', '2'],
       'webdav_url': 'https://example.com/dav',
       'webdav_username': 'alice',
@@ -29,6 +30,7 @@ void main() {
     expect(exported, {
       'username': '测试用户',
       'themeMode': 'dark',
+      'trend_date_range_mode': 'fixed',
       'custom_colors': ['1', '2'],
     });
     expect(exported.keys, everyElement(isIn(BackupSettingsPolicy.allowedKeys)));
@@ -38,6 +40,7 @@ void main() {
     final filtered = BackupSettingsPolicy.filterForRestore({
       'username': '恢复用户',
       'weekStartDay': 'monday',
+      'trend_date_range_mode': 'recent',
       'custom_colors': <dynamic>['1', '2'],
       'webdav_password': 'secret',
       'contrail.webdav.password.v1': 'persistent-secret',
@@ -52,6 +55,7 @@ void main() {
     expect(filtered, {
       'username': '恢复用户',
       'weekStartDay': 'monday',
+      'trend_date_range_mode': 'recent',
       'custom_colors': <dynamic>['1', '2'],
     });
   });

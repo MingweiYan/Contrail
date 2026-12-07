@@ -36,6 +36,7 @@ void main() {
 
       expect(find.text('个性化设置'), findsOneWidget);
       expect(find.text('每周第一天'), findsOneWidget);
+      expect(find.text('趋势时间范围'), findsOneWidget);
       expect(find.text('习惯卡片排序'), findsOneWidget);
 
       tester.view.reset();
@@ -69,6 +70,48 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('habit_list_auto_sort_by_progress'), false);
       expect(personalizationProvider.autoSortHabitsByProgress, false);
+
+      tester.view.reset();
+    });
+
+    testWidgets('趋势时间范围默认最近并可切换为固定', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1080, 1920);
+      tester.view.devicePixelRatio = 1.0;
+
+      final personalizationProvider = PersonalizationProvider();
+      await personalizationProvider.initialize();
+      await tester.pumpWidget(
+        ScreenUtilInit(
+          designSize: const Size(375, 812),
+          builder: (_, child) => MultiProvider(
+            providers: [
+              ChangeNotifierProvider(create: (_) => ThemeProvider()),
+              ChangeNotifierProvider.value(value: personalizationProvider),
+            ],
+            child: MaterialApp(home: child),
+          ),
+          child: const PersonalizationSettingsPage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        personalizationProvider.trendDateRangeMode,
+        TrendDateRangeMode.recent,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('trend-range-fixed-option')),
+      );
+      await tester.tap(find.byKey(const ValueKey('trend-range-fixed-option')));
+      await tester.pumpAndSettle();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('trend_date_range_mode'), 'fixed');
+      expect(
+        personalizationProvider.trendDateRangeMode,
+        TrendDateRangeMode.fixed,
+      );
 
       tester.view.reset();
     });

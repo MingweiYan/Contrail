@@ -4,14 +4,18 @@ import 'package:contrail/shared/utils/logger.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 import 'package:contrail/features/sync/domain/local_sync_change_bus.dart';
 
+enum TrendDateRangeMode { recent, fixed }
+
 class PersonalizationProvider extends ChangeNotifier {
   static const String _weekStartDayKey = 'weekStartDay';
   static const String _autoSortHabitsByProgressKey =
       'habit_list_auto_sort_by_progress';
+  static const String _trendDateRangeModeKey = 'trend_date_range_mode';
 
   // 默认周起始日为周一
   WeekStartDay _weekStartDay = WeekStartDay.monday;
   bool _autoSortHabitsByProgress = true;
+  TrendDateRangeMode _trendDateRangeMode = TrendDateRangeMode.recent;
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -19,6 +23,7 @@ class PersonalizationProvider extends ChangeNotifier {
   // Getters
   WeekStartDay get weekStartDay => _weekStartDay;
   bool get autoSortHabitsByProgress => _autoSortHabitsByProgress;
+  TrendDateRangeMode get trendDateRangeMode => _trendDateRangeMode;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
@@ -42,6 +47,7 @@ class PersonalizationProvider extends ChangeNotifier {
       final storedValue = prefs.getString(_weekStartDayKey);
       _autoSortHabitsByProgress =
           prefs.getBool(_autoSortHabitsByProgressKey) ?? true;
+      final storedTrendDateRangeMode = prefs.getString(_trendDateRangeModeKey);
 
       if (storedValue != null) {
         _weekStartDay = WeekStartDay.values.firstWhere(
@@ -49,10 +55,18 @@ class PersonalizationProvider extends ChangeNotifier {
           orElse: () => WeekStartDay.monday,
         );
       }
+      if (storedTrendDateRangeMode != null) {
+        _trendDateRangeMode = TrendDateRangeMode.values.firstWhere(
+          (mode) => mode.name == storedTrendDateRangeMode,
+          orElse: () => TrendDateRangeMode.recent,
+        );
+      }
     } catch (e) {
-      logger.error('加载周起始日设置失败', e);
+      logger.error('加载个性化设置失败', e);
       // 发生错误时使用默认值
       _weekStartDay = WeekStartDay.monday;
+      _autoSortHabitsByProgress = true;
+      _trendDateRangeMode = TrendDateRangeMode.recent;
     }
   }
 
@@ -97,6 +111,26 @@ class PersonalizationProvider extends ChangeNotifier {
     }
   }
 
+  /// 设置趋势图使用滚动的最近时间范围，还是固定自然周期。
+  Future<void> setTrendDateRangeMode(TrendDateRangeMode value) async {
+    try {
+      _setLoading(true);
+      _trendDateRangeMode = value;
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_trendDateRangeModeKey, value.name);
+      LocalSyncChangeBus.instance.notifyChanged();
+
+      notifyListeners();
+      logger.info('趋势时间范围设置已保存: ${value.name}');
+    } catch (e) {
+      logger.error('保存趋势时间范围设置失败', e);
+      _setError('保存设置失败');
+    } finally {
+      _setLoading(false);
+    }
+  }
+
   /// 获取系统默认的周起始日
   static WeekStartDay getSystemDefaultWeekStartDay() {
     // 许多国家默认以周一为一周的开始
@@ -108,7 +142,8 @@ class PersonalizationProvider extends ChangeNotifier {
   Future<bool> hasSettings() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.containsKey(_weekStartDayKey) ||
-        prefs.containsKey(_autoSortHabitsByProgressKey);
+        prefs.containsKey(_autoSortHabitsByProgressKey) ||
+        prefs.containsKey(_trendDateRangeModeKey);
   }
 
   /// 重置所有设置到默认值
@@ -118,11 +153,13 @@ class PersonalizationProvider extends ChangeNotifier {
 
       _weekStartDay = WeekStartDay.monday;
       _autoSortHabitsByProgress = true;
+      _trendDateRangeMode = TrendDateRangeMode.recent;
 
       // 清除存储的设置
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_weekStartDayKey);
       await prefs.remove(_autoSortHabitsByProgressKey);
+      await prefs.remove(_trendDateRangeModeKey);
       LocalSyncChangeBus.instance.notifyChanged();
 
       notifyListeners();
