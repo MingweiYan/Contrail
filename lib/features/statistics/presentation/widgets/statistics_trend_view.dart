@@ -27,22 +27,14 @@ class StatisticsTrendView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useRecentRange =
-        context.watch<PersonalizationProvider>().trendDateRangeMode ==
-        TrendDateRangeMode.recent;
     return _buildPeriodSwipeSurface(
       key: const ValueKey('statistics-trend-period-swipe'),
-      onPrevious: useRecentRange
-          ? null
-          : statisticsProvider.navigateToPreviousTimeUnit,
-      onNext: !useRecentRange && statisticsProvider.canGoNextNaturalTimeUnit
+      onPrevious: statisticsProvider.navigateToPreviousTimeUnit,
+      onNext: statisticsProvider.canGoNextTimeUnit
           ? statisticsProvider.navigateToNextTimeUnit
           : null,
       child: Column(
-        children: [
-          _buildTrendControls(context, useRecentRange: useRecentRange),
-          _buildChart(context, useRecentRange: useRecentRange),
-        ],
+        children: [_buildTrendControls(context), _buildChart(context)],
       ),
     );
   }
@@ -80,27 +72,16 @@ class StatisticsTrendView extends StatelessWidget {
     );
   }
 
-  Widget _buildTrendControls(
-    BuildContext context, {
-    required bool useRecentRange,
-  }) {
+  Widget _buildTrendControls(BuildContext context) {
     final period = statisticsProvider.trendSelectedPeriod;
-    final range = statisticsProvider.getTrendDateRange(
-      useRecentRange: useRecentRange,
-    );
+    final range = statisticsProvider.getTrendDateRange();
     final start = range.start;
     final end = range.end;
     final String rangeText = period == 'year'
         ? '${start.year}/${start.month}/${start.day} – ${end.year}/${end.month}/${end.day}'
         : '${start.month}/${start.day} – ${end.month}/${end.day}';
 
-    final String titleText = useRecentRange
-        ? switch (period) {
-            'year' => '最近一年',
-            'month' => '最近一月',
-            _ => '最近一周',
-          }
-        : statisticsProvider.getDisplayTimeLabel();
+    final String titleText = statisticsProvider.getDisplayTimeLabel();
 
     return _buildPanel(
       context,
@@ -111,14 +92,13 @@ class StatisticsTrendView extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
-                tooltip: useRecentRange ? '最近模式下无需切换周期' : '上一个周期',
+                tooltip: '上一个周期',
                 icon: Icon(
                   Icons.chevron_left_rounded,
                   color: ThemeHelper.onBackground(context),
                 ),
-                onPressed: useRecentRange
-                    ? null
-                    : () => statisticsProvider.navigateToPreviousTimeUnit(),
+                onPressed: () =>
+                    statisticsProvider.navigateToPreviousTimeUnit(),
               ),
               Expanded(
                 child: Column(
@@ -134,7 +114,7 @@ class StatisticsTrendView extends StatelessWidget {
                     ),
                     SizedBox(height: ScreenUtil().setHeight(3)),
                     Text(
-                      useRecentRange
+                      statisticsProvider.isRollingWindow
                           ? '$rangeText · 持续更新'
                           : '$rangeText · 固定周期',
                       textAlign: TextAlign.center,
@@ -149,24 +129,18 @@ class StatisticsTrendView extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: useRecentRange
-                    ? '最近模式下无需切换周期'
-                    : statisticsProvider.canGoNextNaturalTimeUnit
+                tooltip: statisticsProvider.canGoNextTimeUnit
                     ? '下一个周期'
                     : '已经是最新周期',
                 icon: Icon(
                   Icons.chevron_right_rounded,
-                  color:
-                      !useRecentRange &&
-                          statisticsProvider.canGoNextNaturalTimeUnit
+                  color: statisticsProvider.canGoNextTimeUnit
                       ? ThemeHelper.onBackground(context)
                       : ThemeHelper.onBackground(
                           context,
                         ).withValues(alpha: 0.25),
                 ),
-                onPressed:
-                    !useRecentRange &&
-                        statisticsProvider.canGoNextNaturalTimeUnit
+                onPressed: statisticsProvider.canGoNextTimeUnit
                     ? () => statisticsProvider.navigateToNextTimeUnit()
                     : null,
               ),
@@ -286,13 +260,11 @@ class StatisticsTrendView extends StatelessWidget {
   }
 
   // 构建图表
-  Widget _buildChart(BuildContext context, {required bool useRecentRange}) {
+  Widget _buildChart(BuildContext context) {
     return StatisticsChartWidget(
       habits: habits,
       selectedPeriod: statisticsProvider.trendSelectedPeriod,
-      rollingRange: statisticsProvider.getTrendDateRange(
-        useRecentRange: useRecentRange,
-      ),
+      rollingRange: statisticsProvider.getTrendDateRange(),
       isHabitVisible: isHabitVisible,
       weekStartDay: Provider.of<PersonalizationProvider>(
         context,

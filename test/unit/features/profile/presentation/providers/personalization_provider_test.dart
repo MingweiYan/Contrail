@@ -15,7 +15,6 @@ void main() {
 
       expect(provider.weekStartDay, WeekStartDay.monday);
       expect(provider.autoSortHabitsByProgress, true);
-      expect(provider.trendDateRangeMode, TrendDateRangeMode.recent);
       expect(provider.isLoading, false);
       expect(provider.errorMessage, null);
     });
@@ -26,7 +25,6 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'weekStartDay': 'sunday',
         'habit_list_auto_sort_by_progress': false,
-        'trend_date_range_mode': 'fixed',
       });
 
       final provider = PersonalizationProvider();
@@ -34,7 +32,6 @@ void main() {
 
       expect(provider.weekStartDay, WeekStartDay.sunday);
       expect(provider.autoSortHabitsByProgress, false);
-      expect(provider.trendDateRangeMode, TrendDateRangeMode.fixed);
     });
 
     test('应能保存习惯卡片自动排序设置', () async {
@@ -46,17 +43,6 @@ void main() {
       expect(provider.autoSortHabitsByProgress, false);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('habit_list_auto_sort_by_progress'), false);
-    });
-
-    test('应能保存趋势时间范围设置', () async {
-      SharedPreferences.setMockInitialValues({});
-      final provider = PersonalizationProvider();
-
-      await provider.setTrendDateRangeMode(TrendDateRangeMode.fixed);
-
-      expect(provider.trendDateRangeMode, TrendDateRangeMode.fixed);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('trend_date_range_mode'), 'fixed');
     });
 
     // 测试保存设置
@@ -81,7 +67,6 @@ void main() {
       SharedPreferences.setMockInitialValues({
         'weekStartDay': 'sunday',
         'habit_list_auto_sort_by_progress': false,
-        'trend_date_range_mode': 'fixed',
       });
 
       final provider = PersonalizationProvider();
@@ -93,13 +78,11 @@ void main() {
       // 验证设置已重置
       expect(provider.weekStartDay, WeekStartDay.monday);
       expect(provider.autoSortHabitsByProgress, true);
-      expect(provider.trendDateRangeMode, TrendDateRangeMode.recent);
 
       // 验证存储中的值已被移除
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('weekStartDay'), false);
       expect(prefs.containsKey('habit_list_auto_sort_by_progress'), false);
-      expect(prefs.containsKey('trend_date_range_mode'), false);
     });
 
     // 测试设置检查功能
@@ -124,7 +107,7 @@ void main() {
         'trend_date_range_mode': 'fixed',
       });
       final provider4 = PersonalizationProvider();
-      expect(await provider4.hasSettings(), true);
+      expect(await provider4.hasSettings(), false);
     });
 
     // 测试默认值获取

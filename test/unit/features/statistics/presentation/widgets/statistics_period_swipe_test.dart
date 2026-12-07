@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -66,10 +65,12 @@ void main() {
     expect(provider.detailSelectedMonth, initial.month);
   });
 
-  testWidgets('趋势页默认最近模式且左右滑动不改变范围', (tester) async {
+  testWidgets('趋势页默认最近，向左进入固定周期并可向右返回最近', (tester) async {
     final provider = StatisticsProvider();
-    final initialYear = provider.trendSelectedYear;
-    final initialWeek = provider.trendSelectedWeek;
+    final currentSelection = (
+      provider.trendSelectedYear,
+      provider.trendSelectedWeek,
+    );
     await pumpView(
       tester,
       StatisticsTrendView(
@@ -82,28 +83,17 @@ void main() {
     final swipeSurface = find.byKey(
       const ValueKey('statistics-trend-period-swipe'),
     );
-    await tester.drag(swipeSurface, const Offset(-100, 0));
-    await tester.pump();
-    expect(provider.trendSelectedYear, initialYear);
-    expect(provider.trendSelectedWeek, initialWeek);
+    expect(provider.isRollingWindow, isTrue);
     expect(find.text('最近一周'), findsOneWidget);
 
-    await tester.drag(swipeSurface, const Offset(100, 0));
+    await tester.drag(swipeSurface, const Offset(-100, 0));
     await tester.pump();
-    expect(provider.trendSelectedYear, initialYear);
-    expect(provider.trendSelectedWeek, initialWeek);
     expect(provider.isRollingWindow, isFalse);
-  });
+    expect((
+      provider.trendSelectedYear,
+      provider.trendSelectedWeek,
+    ), currentSelection);
 
-  testWidgets('固定模式左滑到上一周期，右滑只返回当前自然周期', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    final personalizationProvider = PersonalizationProvider();
-    await personalizationProvider.setTrendDateRangeMode(
-      TrendDateRangeMode.fixed,
-    );
-    final provider = StatisticsProvider();
-    final initialYear = provider.trendSelectedYear;
-    final initialWeek = provider.trendSelectedWeek;
     await pumpView(
       tester,
       StatisticsTrendView(
@@ -111,18 +101,14 @@ void main() {
         isHabitVisible: const [],
         statisticsProvider: provider,
       ),
-      personalizationProvider: personalizationProvider,
     );
-
-    final swipeSurface = find.byKey(
-      const ValueKey('statistics-trend-period-swipe'),
-    );
+    expect(find.text('最近一周'), findsNothing);
     await tester.drag(swipeSurface, const Offset(-100, 0));
     await tester.pump();
     expect((
       provider.trendSelectedYear,
       provider.trendSelectedWeek,
-    ), isNot((initialYear, initialWeek)));
+    ), isNot(currentSelection));
 
     await pumpView(
       tester,
@@ -131,14 +117,14 @@ void main() {
         isHabitVisible: const [],
         statisticsProvider: provider,
       ),
-      personalizationProvider: personalizationProvider,
     );
-
     await tester.drag(swipeSurface, const Offset(100, 0));
     await tester.pump();
-    expect(provider.trendSelectedYear, initialYear);
-    expect(provider.trendSelectedWeek, initialWeek);
     expect(provider.isRollingWindow, isFalse);
+    expect((
+      provider.trendSelectedYear,
+      provider.trendSelectedWeek,
+    ), currentSelection);
 
     await pumpView(
       tester,
@@ -147,13 +133,22 @@ void main() {
         isHabitVisible: const [],
         statisticsProvider: provider,
       ),
-      personalizationProvider: personalizationProvider,
     );
-
     await tester.drag(swipeSurface, const Offset(100, 0));
     await tester.pump();
-    expect(provider.isRollingWindow, isFalse);
-    expect(provider.trendSelectedYear, initialYear);
-    expect(provider.trendSelectedWeek, initialWeek);
+    expect(provider.isRollingWindow, isTrue);
+
+    await pumpView(
+      tester,
+      StatisticsTrendView(
+        habits: const [],
+        isHabitVisible: const [],
+        statisticsProvider: provider,
+      ),
+    );
+    expect(find.text('最近一周'), findsOneWidget);
+    await tester.drag(swipeSurface, const Offset(100, 0));
+    await tester.pump();
+    expect(provider.isRollingWindow, isTrue);
   });
 }

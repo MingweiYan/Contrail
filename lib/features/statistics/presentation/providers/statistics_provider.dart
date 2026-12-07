@@ -3,6 +3,8 @@ import 'package:contrail/shared/models/cycle_type.dart';
 import 'package:contrail/core/state/base_stats_provider.dart';
 
 class StatisticsProvider extends BaseStatsProvider {
+  StatisticsProvider() : super(defaultToRecentWindow: true);
+
   // 使用基类的时间选择状态
 
   // 明细视图的时间选择状态（固定为月份视图）

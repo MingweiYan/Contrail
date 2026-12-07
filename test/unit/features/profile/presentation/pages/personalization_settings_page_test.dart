@@ -36,7 +36,7 @@ void main() {
 
       expect(find.text('个性化设置'), findsOneWidget);
       expect(find.text('每周第一天'), findsOneWidget);
-      expect(find.text('趋势时间范围'), findsOneWidget);
+      expect(find.text('趋势时间范围'), findsNothing);
       expect(find.text('习惯卡片排序'), findsOneWidget);
 
       tester.view.reset();
@@ -74,7 +74,7 @@ void main() {
       tester.view.reset();
     });
 
-    testWidgets('趋势时间范围默认最近并可切换为固定', (WidgetTester tester) async {
+    testWidgets('不再显示趋势时间范围设置', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = const Size(1080, 1920);
       tester.view.devicePixelRatio = 1.0;
@@ -96,21 +96,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('趋势时间范围'), findsNothing);
       expect(
-        personalizationProvider.trendDateRangeMode,
-        TrendDateRangeMode.recent,
-      );
-      await tester.ensureVisible(
         find.byKey(const ValueKey('trend-range-fixed-option')),
+        findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('trend-range-fixed-option')));
-      await tester.pumpAndSettle();
-
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('trend_date_range_mode'), 'fixed');
       expect(
-        personalizationProvider.trendDateRangeMode,
-        TrendDateRangeMode.fixed,
+        find.byKey(const ValueKey('trend-range-recent-option')),
+        findsNothing,
       );
 
       tester.view.reset();
