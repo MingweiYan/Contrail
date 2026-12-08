@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:contrail/features/statistics/presentation/adapters/statistics_chart_adapter.dart';
 import 'package:contrail/shared/models/habit.dart';
 import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/models/goal_type.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 
 void main() {
@@ -236,7 +237,13 @@ void main() {
     });
 
     test('generateRollingTitles year 应返回 12 个标签（稀疏 M月 格式）', () {
-      final titles = adapter.generateRollingTitles('year');
+      final titles = adapter.generateRollingTitles(
+        'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 1, 1),
+          end: DateTime(2024, 12, 31),
+        ),
+      );
       expect(titles.length, 12);
       // 首尾必须可见
       expect(titles[0].isNotEmpty, true);
@@ -248,9 +255,22 @@ void main() {
           expect(t.contains('/'), false);
         }
       }
-      // 末尾（当月）应等于今天所在月
-      final now = DateTime.now();
-      expect(titles.last, '${now.month}月');
+      expect(titles.first, '1月');
+      expect(titles.last, '12月');
+    });
+
+    test('generateRollingTitles year 最近 365 天应覆盖首尾部分月', () {
+      final titles = adapter.generateRollingTitles(
+        'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 12, 9),
+          end: DateTime(2025, 12, 8),
+        ),
+      );
+
+      expect(titles.length, 13);
+      expect(titles.first, '12月');
+      expect(titles.last, '12月');
     });
 
     test('generateCompletionRateTitles month 应按周分桶生成标题', () {
@@ -292,6 +312,30 @@ void main() {
       expect(spots[0].y, 100);
       expect(spots[1].y, 0);
       expect(spots[2].y, 100);
+    });
+
+    test('generateRollingCompletionRateSpots 反向目标应按剩余额度计算', () {
+      final habit = Habit(
+        id: 'negative-weekly',
+        name: '减少习惯',
+        colorValue: Colors.red.toARGB32(),
+        cycleType: CycleType.weekly,
+        goalType: GoalType.negative,
+        targetDays: 4,
+        dailyCompletionStatus: {DateTime(2024, 4, 1): true},
+      );
+
+      final spots = adapter.generateRollingCompletionRateSpots(
+        habit,
+        'month',
+        range: DateTimeRange(
+          start: DateTime(2024, 4, 1),
+          end: DateTime(2024, 4, 7),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      expect(spots.single.y, closeTo(75.0, 0.01));
     });
 
     test('generateRollingCompletionRateSpots month 对日习惯应返回每周平均完成率', () {
@@ -378,6 +422,70 @@ void main() {
       expect(spots[1].y, closeTo(50.0, 0.01));
     });
 
+    test('generateRollingCompletionRateSpots month 跨月时应按桶末日所在月重置', () {
+      final habit = Habit(
+        id: 'monthly-cross-month',
+        name: '跨月月习惯',
+        colorValue: Colors.orange.toARGB32(),
+        cycleType: CycleType.monthly,
+        targetDays: 10,
+        dailyCompletionStatus: {
+          DateTime(2024, 11, 1): true,
+          DateTime(2024, 11, 11): true,
+          DateTime(2024, 11, 25): true,
+          DateTime(2024, 12, 1): true,
+          DateTime(2024, 12, 2): true,
+        },
+      );
+
+      final spots = adapter.generateRollingCompletionRateSpots(
+        habit,
+        'month',
+        range: DateTimeRange(
+          start: DateTime(2024, 11, 9),
+          end: DateTime(2024, 12, 8),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      expect(spots.length, 5);
+      expect(spots[2].y, closeTo(20.0, 0.01));
+      // 11/25-12/1 这个跨月桶应使用 12 月目标周期，而不是被算成 0。
+      expect(spots[3].y, closeTo(10.0, 0.01));
+      expect(spots[4].y, closeTo(20.0, 0.01));
+    });
+
+    test('generateRollingCompletionRateSpots month 对年习惯跨年后应重置', () {
+      final habit = Habit(
+        id: 'annual-cross-year-month-view',
+        name: '跨年年习惯',
+        colorValue: Colors.purple.toARGB32(),
+        cycleType: CycleType.annual,
+        targetDays: 10,
+        dailyCompletionStatus: {
+          DateTime(2024, 12, 1): true,
+          DateTime(2024, 12, 10): true,
+          DateTime(2024, 12, 31): true,
+          DateTime(2025, 1, 1): true,
+          DateTime(2025, 1, 7): true,
+        },
+      );
+
+      final spots = adapter.generateRollingCompletionRateSpots(
+        habit,
+        'month',
+        range: DateTimeRange(
+          start: DateTime(2024, 12, 9),
+          end: DateTime(2025, 1, 12),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      // 12/30-1/5 以桶末日 1/5 所在年份计算，只累计 2025 年记录。
+      expect(spots[3].y, closeTo(10.0, 0.01));
+      expect(spots[4].y, closeTo(20.0, 0.01));
+    });
+
     test('generateRollingCompletionRateSpots year 对年习惯应返回按月累计进度', () {
       final habit = Habit(
         id: 'annual-year',
@@ -405,6 +513,99 @@ void main() {
       expect(spots.length, 12);
       expect(spots[0].y, closeTo(16.666, 0.01));
       expect(spots[1].y, closeTo(25.0, 0.01));
+    });
+
+    test(
+      'generateRollingCompletionRateSpots year 最近 365 天应跨 13 月并在元旦重置年目标',
+      () {
+        final habit = Habit(
+          id: 'annual-rolling-year',
+          name: '滚动年习惯',
+          colorValue: Colors.purple.toARGB32(),
+          cycleType: CycleType.annual,
+          targetDays: 12,
+          dailyCompletionStatus: {
+            DateTime(2024, 12, 10): true,
+            DateTime(2024, 12, 20): true,
+            DateTime(2025, 1, 1): true,
+            DateTime(2025, 2, 1): true,
+            DateTime(2025, 12, 1): true,
+          },
+        );
+
+        final spots = adapter.generateRollingCompletionRateSpots(
+          habit,
+          'year',
+          range: DateTimeRange(
+            start: DateTime(2024, 12, 9),
+            end: DateTime(2025, 12, 8),
+          ),
+          weekStartDay: WeekStartDay.monday,
+        );
+
+        expect(spots.length, 13);
+        expect(spots[0].y, closeTo(16.666, 0.01));
+        expect(spots[1].y, closeTo(8.333, 0.01));
+        expect(spots[2].y, closeTo(16.666, 0.01));
+        expect(spots.last.y, closeTo(25.0, 0.01));
+      },
+    );
+
+    test('generateRollingCompletionRateSpots year 月目标应按完整自然月计算', () {
+      final habit = Habit(
+        id: 'monthly-rolling-year',
+        name: '滚动年月习惯',
+        colorValue: Colors.orange.toARGB32(),
+        cycleType: CycleType.monthly,
+        targetDays: 4,
+        dailyCompletionStatus: {
+          // 12/1 不在最近窗口中，但属于同一个自然月目标周期。
+          DateTime(2024, 12, 1): true,
+          DateTime(2024, 12, 10): true,
+          DateTime(2025, 1, 1): true,
+        },
+      );
+
+      final spots = adapter.generateRollingCompletionRateSpots(
+        habit,
+        'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 12, 9),
+          end: DateTime(2025, 12, 8),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      expect(spots.first.y, closeTo(50.0, 0.01));
+      expect(spots[1].y, closeTo(25.0, 0.01));
+    });
+
+    test('generateRollingCompletionRateSpots year 周目标应使用完整自然周', () {
+      final habit = Habit(
+        id: 'weekly-partial-month',
+        name: '周习惯',
+        colorValue: Colors.green.toARGB32(),
+        cycleType: CycleType.weekly,
+        targetDays: 2,
+        dailyCompletionStatus: {
+          // 12/9 位于范围外，但与 12/10 同属一个周目标周期。
+          DateTime(2024, 12, 9): true,
+          DateTime(2024, 12, 10): true,
+        },
+      );
+
+      final spots = adapter.generateRollingCompletionRateSpots(
+        habit,
+        'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 12, 10),
+          end: DateTime(2024, 12, 31),
+        ),
+        weekStartDay: WeekStartDay.monday,
+      );
+
+      // 12 月范围触及 4 个自然周，第一个周为 100%，其余为 0%。
+      expect(spots.single.y, closeTo(25.0, 0.01));
     });
 
     test('getCompletionRateTooltipLabel 应返回百分比文案', () {
@@ -505,25 +706,36 @@ void main() {
       expect(spots.skip(2).every((spot) => spot.y == 0), true);
     });
 
-    test('generateRollingTrendSpots year count 应返回 12 个点（按月聚合）', () {
-      final now = DateTime.now();
-      final today = DateTime(now.year, now.month, now.day);
+    test('generateRollingTrendSpots year count 应按范围内自然月聚合', () {
       final habit = Habit(
         id: 'test',
         name: '测试习惯',
         colorValue: Colors.blue.toARGB32(),
         icon: 'run',
       );
-      // 今天记录两次，应逐条累加到最后一个月（index=11）的当月。
-      habit.dailyCompletionStatus[today] = true;
-      habit.trackingDurations[today] = const [
+      habit.dailyCompletionStatus[DateTime(2024, 12, 1)] = true;
+      habit.trackingDurations[DateTime(2024, 12, 1)] = const [
+        Duration(minutes: 1),
+      ];
+      habit.dailyCompletionStatus[DateTime(2024, 12, 10)] = true;
+      habit.trackingDurations[DateTime(2024, 12, 10)] = const [
         Duration(minutes: 5),
         Duration(minutes: 10),
       ];
+      habit.dailyCompletionStatus[DateTime(2025, 12, 9)] = true;
 
-      final spots = adapter.generateRollingTrendSpots(habit, 'count', 'year');
-      expect(spots.length, 12);
-      expect(spots[11].y, 2.0);
+      final spots = adapter.generateRollingTrendSpots(
+        habit,
+        'count',
+        'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 12, 9),
+          end: DateTime(2025, 12, 8),
+        ),
+      );
+      expect(spots.length, 13);
+      expect(spots.first.y, 2.0);
+      expect(spots.last.y, 0.0);
     });
 
     test('generateRollingTrendSpots time 对不追踪时间的习惯返回全 0', () {
@@ -553,6 +765,10 @@ void main() {
         habit,
         'time',
         'year',
+        range: DateTimeRange(
+          start: DateTime(2024, 1, 1),
+          end: DateTime(2024, 12, 31),
+        ),
       );
       expect(weekSpots.length, 7);
       expect(monthSpots.length, 5);
