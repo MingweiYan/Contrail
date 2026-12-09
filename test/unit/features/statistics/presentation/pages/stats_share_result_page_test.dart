@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 
@@ -8,6 +9,9 @@ import 'package:contrail/core/di/injection_container.dart';
 import 'package:contrail/features/habit/presentation/providers/habit_provider.dart';
 import 'package:contrail/features/profile/presentation/providers/personalization_provider.dart';
 import 'package:contrail/features/statistics/presentation/pages/stats_share_result_page.dart';
+import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/models/habit.dart';
+import 'package:contrail/shared/services/habit_color_registry.dart';
 import 'package:contrail/shared/services/habit_statistics_service.dart';
 import 'package:contrail/shared/theme/visual_theme_definitions.dart';
 
@@ -21,6 +25,7 @@ void main() {
   setUp(() async {
     await sl.reset();
     sl.registerSingleton<HabitStatisticsService>(HabitStatisticsService());
+    sl.registerSingleton<HabitColorRegistry>(HabitColorRegistry());
     habitProvider = MockHabitProvider();
     when(() => habitProvider.habits).thenReturn([]);
   });
@@ -97,5 +102,54 @@ void main() {
     expect(find.text('分享报告'), findsOneWidget);
     expect(find.text('记录次数'), findsOneWidget);
     expect(find.text('专注时长'), findsOneWidget);
+  });
+
+  testWidgets('目标完成度超过 100% 时柱形封顶并显示超额完成标识', (tester) async {
+    tester.view.physicalSize = const Size(375, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final habit =
+        Habit(
+            id: 'overachieved',
+            name: '阅读',
+            cycleType: CycleType.monthly,
+            targetDays: 1,
+            colorValue: Colors.orange.toARGB32(),
+          )
+          ..dailyCompletionStatus.addAll({
+            DateTime(2024, 3, 1): true,
+            DateTime(2024, 3, 2): true,
+          });
+    when(() => habitProvider.habits).thenReturn([habit]);
+
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(375, 812),
+        builder: (_, child) => MultiProvider(
+          providers: [
+            ChangeNotifierProvider<HabitProvider>.value(value: habitProvider),
+            ChangeNotifierProvider(create: (_) => PersonalizationProvider()),
+          ],
+          child: MaterialApp(
+            theme: buildVisualThemes().first.lightTheme,
+            home: StatsResultPage(
+              statisticsData: {},
+              periodType: 'month',
+              anchorDate: DateTime(2024, 3, 15),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final chart = tester.widget<BarChart>(find.byType(BarChart));
+    expect(chart.data.barGroups.single.barRods.single.toY, 1.0);
+    expect(
+      find.byKey(const ValueKey('goal-overachievement-overachieved')),
+      findsOneWidget,
+    );
+    expect(find.text('阅读 · 超额完成'), findsOneWidget);
   });
 }

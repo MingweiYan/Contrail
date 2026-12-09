@@ -76,6 +76,15 @@
 
 跨月自然周会参与相邻两个月各自的“月内周平均”，但每次都按完整自然周计算，避免仅统计月内几天却仍除以完整周目标。年目标跨年时从 1 月重新累计。
 
+## 报告展示
+
+“生成报告”中的目标完成度保留原始完成数用于排序和判断是否超额，但柱形长度和百分比显示统一限制在 100%。实际完成数超过目标时，柱形停在 100%，并额外展示“习惯名 · 超额完成”标识；不能通过把纵轴或柱形继续向上延长来表达超额。
+
+这样既保证不同习惯的柱形都使用固定的 0%～100% 标尺，又不会丢失用户已经超过目标的信息。对应实现和测试：
+
+- 报告目标柱形和超额标识：`lib/features/statistics/presentation/pages/stats_share_result_page.dart`
+- 报告页回归测试：`test/unit/features/statistics/presentation/pages/stats_share_result_page_test.dart`
+
 ## 代码与测试基线
 
 - 日期范围和“最近/固定”状态：`lib/core/state/base_stats_provider.dart`
