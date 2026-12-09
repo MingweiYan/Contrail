@@ -85,6 +85,39 @@
 - 报告目标柱形和超额标识：`lib/features/statistics/presentation/pages/stats_share_result_page.dart`
 - 报告页回归测试：`test/unit/features/statistics/presentation/pages/stats_share_result_page_test.dart`
 
+## 周期回顾
+
+“周期回顾”不提供周/月/年的手动选择，也不浏览历史周期。每个已设置周期和
+`targetDays` 的习惯都按自己的 `CycleType` 计算，再统一换算到 0%～100% 的进度标尺。
+
+| 习惯周期 | 当前范围 | 环比基准 | 同比基准 |
+| --- | --- | --- | --- |
+| 每日 | 今天 | 昨天 | 去年同日 |
+| 每周 | 本自然周开始至今天 | 上一自然周的相同已流逝位置 | 去年同一日期所在自然周的相同已流逝位置 |
+| 每月 | 本月 1 日至今天 | 上一自然月的相同已流逝位置 | 去年同月的相同已流逝位置 |
+| 每年 | 当年 1 月 1 日至今天 | 上一自然年的相同已流逝位置 | 上一自然年的相同已流逝位置 |
+
+周范围服从用户设置的周起始日。年度习惯的环比和同比天然使用同一个基准，界面合并展示为
+“环比 / 同比”，避免把同一份变化误读成两个独立结论。
+
+归一化进展使用已记录天数除以 `targetDays`。启用计时时，如果同时存在有效的
+`targetTimeMinutes`，次数和时间取完成度较高的一项；正向目标使用该完成度，反向目标使用
+`1 - 完成度` 表示剩余额度。当前、环比和同比都限制在 0%～100%，正向目标超过 100%
+时额外显示“超额完成”，但不会拉长进度条。
+
+页面只保留整体平均进展、表现最佳 Top 3 和需要关注 Top 3。最佳和关注列表分别按当前进展
+从高到低、从低到高排序；进展相同时依次比较环比、同比和稳定的习惯 ID。每个习惯同时展示
+自身周期、当前进展、环比和同比百分点，不再展示统一时间范围下的次数、时长、投入结构或
+时段分布。
+
+对应实现和测试：
+
+- 数据模型：`lib/features/statistics/domain/models/period_review_data.dart`
+- 周期、归一化和排序：`lib/features/statistics/domain/services/period_review_service.dart`
+- 简化后的 Top 3 页面：`lib/features/statistics/presentation/pages/period_review_page.dart`
+- 服务回归测试：`test/unit/features/statistics/domain/services/period_review_service_test.dart`
+- 页面回归测试：`test/unit/features/statistics/presentation/pages/period_review_page_test.dart`
+
 ## 代码与测试基线
 
 - 日期范围和“最近/固定”状态：`lib/core/state/base_stats_provider.dart`

@@ -1,8 +1,7 @@
-import 'package:contrail/features/statistics/domain/models/period_review_data.dart';
 import 'package:contrail/features/statistics/domain/services/period_review_service.dart';
 import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/models/goal_type.dart';
 import 'package:contrail/shared/models/habit.dart';
-import 'package:contrail/shared/services/habit_statistics_service.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,154 +10,194 @@ void main() {
   late PeriodReviewService service;
 
   setUp(() {
-    service = PeriodReviewService(
-      statisticsService: HabitStatisticsService(now: () => now),
-      now: () => now,
+    service = PeriodReviewService(now: () => now);
+  });
+
+  test('each habit uses its own natural cycle and comparable ranges', () {
+    final habits = [
+      _habit(id: 'daily', cycleType: CycleType.daily, targetDays: 1),
+      _habit(id: 'weekly', cycleType: CycleType.weekly, targetDays: 4),
+      _habit(id: 'monthly', cycleType: CycleType.monthly, targetDays: 10),
+      _habit(id: 'annual', cycleType: CycleType.annual, targetDays: 100),
+    ];
+
+    final data = service.build(habits);
+    final byId = {for (final item in data.habits) item.habitId: item};
+
+    expect(byId['daily']!.currentRange.start, DateTime(2026, 11, 5));
+    expect(byId['daily']!.currentRange.end, DateTime(2026, 11, 5));
+    expect(byId['daily']!.previousRange.start, DateTime(2026, 11, 4));
+    expect(byId['daily']!.yearAgoRange.start, DateTime(2025, 11, 5));
+
+    expect(byId['weekly']!.currentRange.start, DateTime(2026, 11, 2));
+    expect(byId['weekly']!.currentRange.end, DateTime(2026, 11, 5));
+    expect(byId['weekly']!.previousRange.start, DateTime(2026, 10, 26));
+    expect(byId['weekly']!.previousRange.end, DateTime(2026, 10, 29));
+    expect(byId['weekly']!.yearAgoRange.start, DateTime(2025, 11, 3));
+    expect(byId['weekly']!.yearAgoRange.end, DateTime(2025, 11, 6));
+
+    expect(byId['monthly']!.currentRange.start, DateTime(2026, 11, 1));
+    expect(byId['monthly']!.currentRange.end, DateTime(2026, 11, 5));
+    expect(byId['monthly']!.previousRange.start, DateTime(2026, 10, 1));
+    expect(byId['monthly']!.previousRange.end, DateTime(2026, 10, 5));
+    expect(byId['monthly']!.yearAgoRange.start, DateTime(2025, 11, 1));
+    expect(byId['monthly']!.yearAgoRange.end, DateTime(2025, 11, 5));
+
+    expect(byId['annual']!.currentRange.start, DateTime(2026, 1, 1));
+    expect(byId['annual']!.currentRange.end, DateTime(2026, 11, 5));
+    expect(byId['annual']!.previousRange.start, DateTime(2025, 1, 1));
+    expect(byId['annual']!.previousRange.end, DateTime(2025, 11, 5));
+    expect(byId['annual']!.comparisonsShareBaseline, isTrue);
+  });
+
+  test('weekly ranges follow the personalized first day of week', () {
+    final data = service.build([
+      _habit(id: 'weekly', cycleType: CycleType.weekly, targetDays: 4),
+    ], weekStartDay: WeekStartDay.sunday);
+
+    final item = data.habits.single;
+    expect(item.currentRange.start, DateTime(2026, 11, 1));
+    expect(item.currentRange.end, DateTime(2026, 11, 5));
+    expect(item.previousRange.start, DateTime(2026, 10, 25));
+    expect(item.previousRange.end, DateTime(2026, 10, 29));
+  });
+
+  test('normalizes current progress and computes period and year deltas', () {
+    final habit = _habit(
+      id: 'read',
+      cycleType: CycleType.weekly,
+      targetDays: 4,
+      completedDates: [
+        DateTime(2026, 11, 2),
+        DateTime(2026, 11, 4),
+        DateTime(2026, 10, 26),
+        DateTime(2026, 10, 27),
+        DateTime(2026, 10, 29),
+        DateTime(2025, 11, 4),
+      ],
     );
+
+    final item = service.build([habit]).habits.single;
+
+    expect(item.currentProgress, 0.5);
+    expect(item.previousProgress, 0.75);
+    expect(item.yearAgoProgress, 0.25);
+    expect(item.periodOverPeriodDelta, -0.25);
+    expect(item.yearOverYearDelta, 0.25);
   });
 
   test(
-    'current period is clamped to today and previous period is comparable',
-    () {
-      final data = service.build(
-        const [],
-        period: PeriodReviewPeriod.month,
-        anchor: now,
-      );
-
-      expect(data.range.start, DateTime(2026, 11, 1));
-      expect(data.range.end, DateTime(2026, 11, 5));
-      expect(data.previousRange.start, DateTime(2026, 10, 1));
-      expect(data.previousRange.end, DateTime(2026, 10, 5));
-    },
-  );
-
-  test('week range follows the personalized first day of week', () {
-    final data = service.build(
-      const [],
-      period: PeriodReviewPeriod.week,
-      anchor: now,
-      weekStartDay: WeekStartDay.sunday,
-    );
-
-    expect(data.range.start, DateTime(2026, 11, 1));
-    expect(data.range.end, DateTime(2026, 11, 5));
-    expect(data.weekdayBuckets.first.label, '周日');
-  });
-
-  test(
-    'counts every record but only timed habits contribute focus duration',
-    () {
-      final timedHabit = Habit(
-        id: 'focus',
-        name: '专注',
-        trackTime: true,
-        cycleType: CycleType.daily,
-        trackingDurations: {
-          DateTime(2026, 11, 3, 9): const [
-            Duration(minutes: 30),
-            Duration(minutes: 60),
-          ],
-          DateTime(2026, 10, 3, 9): const [Duration(minutes: 20)],
-        },
-      );
-      final countHabit = Habit(
-        id: 'count',
-        name: '喝水',
-        cycleType: CycleType.daily,
-        trackingDurations: {
-          DateTime(2026, 11, 3, 14): const [Duration(minutes: 1)],
-        },
-      );
-
-      final data = service.build(
-        [timedHabit, countHabit],
-        period: PeriodReviewPeriod.month,
-        anchor: now,
-      );
-
-      expect(data.totalRecordCount, 3);
-      expect(data.previousRecordCount, 1);
-      expect(data.totalFocusDuration, const Duration(minutes: 90));
-      expect(data.previousFocusDuration, const Duration(minutes: 20));
-      expect(data.averageFocusDuration, const Duration(minutes: 45));
-    },
-  );
-
-  test(
-    'builds weekday and day-part distributions including legacy records',
+    'uses the stronger count or time progress and marks overachievement',
     () {
       final habit = Habit(
-        id: 'mixed',
-        name: '混合记录',
+        id: 'focus',
+        name: '专注',
+        cycleType: CycleType.weekly,
+        targetDays: 7,
         trackTime: true,
-        cycleType: CycleType.daily,
+        targetTimeMinutes: 60,
         trackingDurations: {
-          DateTime(2026, 11, 2, 8): const [Duration(minutes: 10)],
-          DateTime(2026, 11, 2, 20): const [Duration(minutes: 20)],
+          DateTime(2026, 11, 3, 9): const [Duration(minutes: 90)],
+          DateTime(2026, 10, 27, 9): const [Duration(minutes: 30)],
         },
-        dailyCompletionStatus: {DateTime(2026, 11, 4): true},
       );
 
-      final data = service.build(
-        [habit],
-        period: PeriodReviewPeriod.month,
-        anchor: now,
-      );
+      final item = service.build([habit]).habits.single;
 
-      expect(
-        data.weekdayBuckets
-            .firstWhere((bucket) => bucket.label == '周一')
-            .recordCount,
-        2,
-      );
-      expect(
-        data.dayPartBuckets
-            .firstWhere((bucket) => bucket.label == '上午')
-            .recordCount,
-        1,
-      );
-      expect(
-        data.dayPartBuckets
-            .firstWhere((bucket) => bucket.label == '晚间')
-            .focusDuration,
-        const Duration(minutes: 20),
-      );
-      expect(
-        data.dayPartBuckets
-            .firstWhere((bucket) => bucket.label == '未记录时段')
-            .recordCount,
-        1,
-      );
+      expect(item.currentProgress, 1);
+      expect(item.isOverachieved, isTrue);
+      expect(item.previousProgress, 0.5);
     },
   );
 
-  test('only habits with a target appear in goal review', () {
-    final targetHabit = Habit(
-      id: 'target',
-      name: '阅读',
+  test('negative goals score their remaining allowance', () {
+    final habit = _habit(
+      id: 'snack',
       cycleType: CycleType.weekly,
-      targetDays: 3,
-      dailyCompletionStatus: {
-        DateTime(2026, 11, 2): true,
-        DateTime(2026, 11, 4): true,
-      },
-    );
-    final noTargetHabit = Habit(
-      id: 'free',
-      name: '随手记',
-      cycleType: CycleType.daily,
-      dailyCompletionStatus: {DateTime(2026, 11, 3): true},
+      targetDays: 2,
+      goalType: GoalType.negative,
+      completedDates: [
+        DateTime(2026, 11, 3),
+        DateTime(2025, 11, 3),
+        DateTime(2025, 11, 4),
+      ],
     );
 
-    final data = service.build(
-      [targetHabit, noTargetHabit],
-      period: PeriodReviewPeriod.week,
-      anchor: now,
-    );
+    final item = service.build([habit]).habits.single;
 
-    expect(data.goals, hasLength(1));
-    expect(data.goals.single.habitId, 'target');
-    expect(data.goals.single.completionRate, closeTo(2 / 3, 0.001));
+    expect(item.currentProgress, 0.5);
+    expect(item.previousProgress, 1);
+    expect(item.yearAgoProgress, 0);
+    expect(item.periodOverPeriodDelta, -0.5);
+    expect(item.yearOverYearDelta, 0.5);
+    expect(item.isOverachieved, isFalse);
   });
+
+  test('only reviewable targets are included and top lists are stable', () {
+    final habits = [
+      _habit(
+        id: 'perfect',
+        cycleType: CycleType.monthly,
+        targetDays: 1,
+        completedDates: [DateTime(2026, 11, 2)],
+      ),
+      _habit(
+        id: 'good',
+        cycleType: CycleType.monthly,
+        targetDays: 4,
+        completedDates: [
+          DateTime(2026, 11, 1),
+          DateTime(2026, 11, 2),
+          DateTime(2026, 11, 3),
+        ],
+      ),
+      _habit(
+        id: 'middle',
+        cycleType: CycleType.monthly,
+        targetDays: 4,
+        completedDates: [DateTime(2026, 11, 1), DateTime(2026, 11, 2)],
+      ),
+      _habit(
+        id: 'low',
+        cycleType: CycleType.monthly,
+        targetDays: 4,
+        completedDates: [DateTime(2026, 11, 1)],
+      ),
+      _habit(id: 'empty', cycleType: CycleType.monthly, targetDays: 4),
+      Habit(id: 'no-target', name: '无目标', cycleType: CycleType.daily),
+      Habit(id: 'no-cycle', name: '无周期', targetDays: 1),
+    ];
+
+    final data = service.build(habits);
+
+    expect(data.habits, hasLength(5));
+    expect(data.bestHabits.map((item) => item.habitId), [
+      'perfect',
+      'good',
+      'middle',
+    ]);
+    expect(data.worstHabits.map((item) => item.habitId), [
+      'empty',
+      'low',
+      'middle',
+    ]);
+    expect(data.averageProgress, closeTo(0.5, 0.001));
+  });
+}
+
+Habit _habit({
+  required String id,
+  required CycleType cycleType,
+  required int targetDays,
+  GoalType goalType = GoalType.positive,
+  List<DateTime> completedDates = const [],
+}) {
+  return Habit(
+    id: id,
+    name: id,
+    cycleType: cycleType,
+    targetDays: targetDays,
+    goalType: goalType,
+    dailyCompletionStatus: {for (final date in completedDates) date: true},
+  );
 }

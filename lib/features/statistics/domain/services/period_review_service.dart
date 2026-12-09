@@ -1,144 +1,108 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:contrail/features/statistics/domain/models/period_review_data.dart';
+import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/models/goal_type.dart';
 import 'package:contrail/shared/models/habit.dart';
-import 'package:contrail/shared/services/habit_statistics_service.dart';
 import 'package:contrail/shared/utils/habit_record_statistics.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 
 class PeriodReviewService {
-  PeriodReviewService({
-    required HabitStatisticsService statisticsService,
-    DateTime Function()? now,
-  }) : _statisticsService = statisticsService,
-       _now = now ?? DateTime.now;
+  PeriodReviewService({DateTime Function()? now}) : _now = now ?? DateTime.now;
 
-  final HabitStatisticsService _statisticsService;
   final DateTime Function() _now;
 
   PeriodReviewData build(
     List<Habit> habits, {
-    required PeriodReviewPeriod period,
-    required DateTime anchor,
     WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
     final today = TimeManagementUtil.dateOnly(_now());
-    final naturalRange = _naturalRange(
-      period,
-      anchor,
-      weekStartDay: weekStartDay,
-    );
-    final range = _clampCurrentRange(naturalRange, today);
-    final previousNaturalRange = _previousNaturalRange(
-      period,
-      naturalRange.start,
-      weekStartDay: weekStartDay,
-    );
-    final elapsedDays = TimeManagementUtil.inclusiveCalendarDayCount(
-      range.start,
-      range.end,
-    );
-    final comparablePreviousEnd = TimeManagementUtil.addCalendarDays(
-      previousNaturalRange.start,
-      elapsedDays - 1,
-    );
-    final previousRange = DateTimeRange(
-      start: previousNaturalRange.start,
-      end: comparablePreviousEnd.isAfter(previousNaturalRange.end)
-          ? previousNaturalRange.end
-          : comparablePreviousEnd,
-    );
+    final items = habits
+        .where(_hasReviewableGoal)
+        .map(
+          (habit) =>
+              _buildHabitData(habit, today: today, weekStartDay: weekStartDay),
+        )
+        .toList();
 
-    final habitData = <PeriodReviewHabitData>[];
-    var totalRecordCount = 0;
-    var previousRecordCount = 0;
-    var totalFocusMicroseconds = 0;
-    var previousFocusMicroseconds = 0;
-    var timedSessionCount = 0;
-
-    for (final habit in habits) {
-      final recordCount = HabitRecordStatistics.recordCountInRange(
-        habit,
-        range,
-      );
-      final previousCount = HabitRecordStatistics.recordCountInRange(
-        habit,
-        previousRange,
-      );
-      final focusDuration = habit.trackTime
-          ? HabitRecordStatistics.durationInRange(habit, range)
-          : Duration.zero;
-      final previousFocusDuration = habit.trackTime
-          ? HabitRecordStatistics.durationInRange(habit, previousRange)
-          : Duration.zero;
-
-      totalRecordCount += recordCount;
-      previousRecordCount += previousCount;
-      totalFocusMicroseconds += focusDuration.inMicroseconds;
-      previousFocusMicroseconds += previousFocusDuration.inMicroseconds;
-      if (habit.trackTime) {
-        timedSessionCount += _timedSessionCount(habit, range);
-      }
-
-      habitData.add(
-        PeriodReviewHabitData(
-          habitId: habit.id,
-          name: habit.name,
-          color: habit.color,
-          tracksTime: habit.trackTime,
-          recordCount: recordCount,
-          previousRecordCount: previousCount,
-          focusDuration: focusDuration,
-          previousFocusDuration: previousFocusDuration,
-        ),
-      );
-    }
-
-    habitData.sort((first, second) {
-      final countComparison = second.recordCount.compareTo(first.recordCount);
-      if (countComparison != 0) return countComparison;
-      final durationComparison = second.focusDuration.compareTo(
-        first.focusDuration,
-      );
-      if (durationComparison != 0) return durationComparison;
-      return first.habitId.compareTo(second.habitId);
-    });
-
-    final goals = _buildGoalData(
-      habits,
-      currentRange: range,
-      previousRange: previousRange,
-    );
+    final best = [...items]..sort(_compareBestFirst);
+    final worst = [...items]..sort(_compareWorstFirst);
 
     return PeriodReviewData(
-      period: period,
-      range: range,
+      habits: List.unmodifiable(items),
+      bestHabits: List.unmodifiable(best.take(3)),
+      worstHabits: List.unmodifiable(worst.take(3)),
+    );
+  }
+
+  bool _hasReviewableGoal(Habit habit) {
+    return habit.cycleType != null &&
+        habit.targetDays != null &&
+        habit.targetDays! > 0;
+  }
+
+  PeriodReviewHabitData _buildHabitData(
+    Habit habit, {
+    required DateTime today,
+    required WeekStartDay weekStartDay,
+  }) {
+    final cycleType = habit.cycleType!;
+    final currentNaturalRange = _naturalRange(
+      cycleType,
+      today,
+      weekStartDay: weekStartDay,
+    );
+    final currentRange = DateTimeRange(
+      start: currentNaturalRange.start,
+      end: today,
+    );
+    final elapsedDays = TimeManagementUtil.inclusiveCalendarDayCount(
+      currentRange.start,
+      currentRange.end,
+    );
+    final previousNaturalRange = _naturalRange(
+      cycleType,
+      _previousPeriodAnchor(cycleType, currentNaturalRange.start),
+      weekStartDay: weekStartDay,
+    );
+    final yearAgoNaturalRange = _naturalRange(
+      cycleType,
+      _sameCalendarDateLastYear(today),
+      weekStartDay: weekStartDay,
+    );
+    final previousRange = _comparableRange(previousNaturalRange, elapsedDays);
+    final yearAgoRange = _comparableRange(yearAgoNaturalRange, elapsedDays);
+    final current = _progressFor(habit, currentRange);
+    final previous = _progressFor(habit, previousRange);
+    final yearAgo = _progressFor(habit, yearAgoRange);
+
+    return PeriodReviewHabitData(
+      habitId: habit.id,
+      name: habit.name,
+      color: habit.color,
+      cycleType: cycleType,
+      currentRange: currentRange,
       previousRange: previousRange,
-      totalRecordCount: totalRecordCount,
-      previousRecordCount: previousRecordCount,
-      totalFocusDuration: Duration(microseconds: totalFocusMicroseconds),
-      previousFocusDuration: Duration(microseconds: previousFocusMicroseconds),
-      averageFocusDuration: timedSessionCount == 0
-          ? Duration.zero
-          : Duration(microseconds: totalFocusMicroseconds ~/ timedSessionCount),
-      habits: habitData,
-      weekdayBuckets: _buildWeekdayBuckets(
-        habits,
-        range,
-        weekStartDay: weekStartDay,
-      ),
-      dayPartBuckets: _buildDayPartBuckets(habits, range),
-      goals: goals,
+      yearAgoRange: yearAgoRange,
+      currentProgress: current.score.clamp(0.0, 1.0),
+      previousProgress: previous.score.clamp(0.0, 1.0),
+      yearAgoProgress: yearAgo.score.clamp(0.0, 1.0),
+      isOverachieved:
+          habit.goalType == GoalType.positive && current.rawProgress > 1,
     );
   }
 
   DateTimeRange _naturalRange(
-    PeriodReviewPeriod period,
+    CycleType cycleType,
     DateTime anchor, {
     required WeekStartDay weekStartDay,
   }) {
     final day = TimeManagementUtil.dateOnly(anchor);
-    switch (period) {
-      case PeriodReviewPeriod.week:
+    switch (cycleType) {
+      case CycleType.daily:
+        return DateTimeRange(start: day, end: day);
+      case CycleType.weekly:
         final start = TimeManagementUtil.getWeekStartDate(
           day,
           weekStartDay: weekStartDay,
@@ -147,12 +111,12 @@ class PeriodReviewService {
           start: start,
           end: TimeManagementUtil.addCalendarDays(start, 6),
         );
-      case PeriodReviewPeriod.month:
+      case CycleType.monthly:
         return DateTimeRange(
           start: DateTime(day.year, day.month, 1),
           end: DateTime(day.year, day.month + 1, 0),
         );
-      case PeriodReviewPeriod.year:
+      case CycleType.annual:
         return DateTimeRange(
           start: DateTime(day.year, 1, 1),
           end: DateTime(day.year, 12, 31),
@@ -160,195 +124,102 @@ class PeriodReviewService {
     }
   }
 
-  DateTimeRange _previousNaturalRange(
-    PeriodReviewPeriod period,
-    DateTime currentStart, {
-    required WeekStartDay weekStartDay,
-  }) {
-    switch (period) {
-      case PeriodReviewPeriod.week:
-        return _naturalRange(
-          period,
-          TimeManagementUtil.addCalendarDays(currentStart, -7),
-          weekStartDay: weekStartDay,
-        );
-      case PeriodReviewPeriod.month:
-        return _naturalRange(
-          period,
-          DateTime(currentStart.year, currentStart.month - 1, 1),
-          weekStartDay: weekStartDay,
-        );
-      case PeriodReviewPeriod.year:
-        return _naturalRange(
-          period,
-          DateTime(currentStart.year - 1, 1, 1),
-          weekStartDay: weekStartDay,
-        );
+  DateTime _previousPeriodAnchor(CycleType cycleType, DateTime currentStart) {
+    switch (cycleType) {
+      case CycleType.daily:
+        return TimeManagementUtil.addCalendarDays(currentStart, -1);
+      case CycleType.weekly:
+        return TimeManagementUtil.addCalendarDays(currentStart, -7);
+      case CycleType.monthly:
+        return DateTime(currentStart.year, currentStart.month - 1, 1);
+      case CycleType.annual:
+        return DateTime(currentStart.year - 1, 1, 1);
     }
   }
 
-  DateTimeRange _clampCurrentRange(DateTimeRange range, DateTime today) {
-    if (today.isBefore(range.start) || today.isAfter(range.end)) {
-      return range;
-    }
-    return DateTimeRange(start: range.start, end: today);
+  DateTime _sameCalendarDateLastYear(DateTime date) {
+    final candidate = DateTime(date.year - 1, date.month, date.day);
+    if (candidate.month == date.month) return candidate;
+    return DateTime(date.year - 1, date.month + 1, 0);
   }
 
-  int _timedSessionCount(Habit habit, DateTimeRange range) {
-    var count = 0;
-    habit.trackingDurations.forEach((recordedAt, durations) {
-      if (TimeManagementUtil.isDateInRange(recordedAt, range)) {
-        count += durations.length;
-      }
-    });
-    return count;
-  }
-
-  List<PeriodReviewGoalData> _buildGoalData(
-    List<Habit> habits, {
-    required DateTimeRange currentRange,
-    required DateTimeRange previousRange,
-  }) {
-    final current = _statisticsService.getHabitGoalCompletionDataFor(
-      habits,
-      startDate: currentRange.start,
-      endDate: currentRange.end,
+  DateTimeRange _comparableRange(DateTimeRange naturalRange, int elapsedDays) {
+    final comparableEnd = TimeManagementUtil.addCalendarDays(
+      naturalRange.start,
+      math.max(0, elapsedDays - 1),
     );
-    final previous = _statisticsService.getHabitGoalCompletionDataFor(
-      habits,
-      startDate: previousRange.start,
-      endDate: previousRange.end,
+    return DateTimeRange(
+      start: naturalRange.start,
+      end: comparableEnd.isAfter(naturalRange.end)
+          ? naturalRange.end
+          : comparableEnd,
     );
-    final previousById = {
-      for (final item in previous) item['habitId'].toString(): item,
-    };
-    final habitsById = {for (final habit in habits) habit.id: habit};
-
-    return [
-      for (final item in current)
-        PeriodReviewGoalData(
-          habitId: item['habitId'].toString(),
-          name: item['name'].toString(),
-          color: habitsById[item['habitId'].toString()]?.color ?? Colors.blue,
-          completionRate: item['completionRate'] as double,
-          previousCompletionRate:
-              previousById[item['habitId'].toString()]?['completionRate']
-                  as double? ??
-              0,
-        ),
-    ];
   }
 
-  List<PeriodReviewTimeBucket> _buildWeekdayBuckets(
-    List<Habit> habits,
-    DateTimeRange range, {
-    required WeekStartDay weekStartDay,
-  }) {
-    final weekdays = weekStartDay == WeekStartDay.monday
-        ? const [1, 2, 3, 4, 5, 6, 7]
-        : const [7, 1, 2, 3, 4, 5, 6];
-    const labels = {
-      1: '周一',
-      2: '周二',
-      3: '周三',
-      4: '周四',
-      5: '周五',
-      6: '周六',
-      7: '周日',
-    };
-    final counts = {for (final weekday in weekdays) weekday: 0};
-    final durationMicroseconds = {for (final weekday in weekdays) weekday: 0};
+  _HabitProgress _progressFor(Habit habit, DateTimeRange range) {
+    final completedDays = HabitRecordStatistics.recordedDayCountInRange(
+      habit,
+      range,
+    );
+    final countProgress = completedDays / habit.targetDays!;
+    var rawProgress = countProgress;
 
-    var cursor = range.start;
-    while (!cursor.isAfter(range.end)) {
-      for (final habit in habits) {
-        counts[cursor.weekday] =
-            counts[cursor.weekday]! +
-            HabitRecordStatistics.recordCountForDay(habit, cursor);
-        if (habit.trackTime) {
-          durationMicroseconds[cursor.weekday] =
-              durationMicroseconds[cursor.weekday]! +
-              HabitRecordStatistics.durationForDay(
-                habit,
-                cursor,
-              ).inMicroseconds;
-        }
-      }
-      cursor = TimeManagementUtil.addCalendarDays(cursor, 1);
+    final targetTimeMinutes = habit.targetTimeMinutes;
+    if (habit.trackTime && targetTimeMinutes != null && targetTimeMinutes > 0) {
+      final completedMinutes =
+          HabitRecordStatistics.durationInRange(habit, range).inSeconds / 60;
+      final timeProgress = completedMinutes / targetTimeMinutes;
+      rawProgress = math.max(countProgress, timeProgress);
     }
 
-    return [
-      for (final weekday in weekdays)
-        PeriodReviewTimeBucket(
-          key: 'weekday-$weekday',
-          label: labels[weekday]!,
-          recordCount: counts[weekday]!,
-          focusDuration: Duration(microseconds: durationMicroseconds[weekday]!),
-        ),
-    ];
+    if (habit.goalType == GoalType.negative) {
+      return _HabitProgress(rawProgress: rawProgress, score: 1 - rawProgress);
+    }
+    return _HabitProgress(rawProgress: rawProgress, score: rawProgress);
   }
 
-  List<PeriodReviewTimeBucket> _buildDayPartBuckets(
-    List<Habit> habits,
-    DateTimeRange range,
+  int _compareBestFirst(
+    PeriodReviewHabitData first,
+    PeriodReviewHabitData second,
   ) {
-    const definitions = [
-      (key: 'night', label: '凌晨'),
-      (key: 'morning', label: '上午'),
-      (key: 'afternoon', label: '下午'),
-      (key: 'evening', label: '晚间'),
-      (key: 'unknown', label: '未记录时段'),
-    ];
-    final counts = {for (final item in definitions) item.key: 0};
-    final durationMicroseconds = {for (final item in definitions) item.key: 0};
-
-    for (final habit in habits) {
-      final daysWithDetailedRecords = <DateTime>{};
-      habit.trackingDurations.forEach((recordedAt, durations) {
-        if (durations.isEmpty ||
-            !TimeManagementUtil.isDateInRange(recordedAt, range)) {
-          return;
-        }
-        final key = _dayPartKey(recordedAt.hour);
-        counts[key] = counts[key]! + durations.length;
-        if (habit.trackTime) {
-          durationMicroseconds[key] =
-              durationMicroseconds[key]! +
-              durations.fold<int>(
-                0,
-                (total, duration) => total + duration.inMicroseconds,
-              );
-        }
-        daysWithDetailedRecords.add(TimeManagementUtil.dateOnly(recordedAt));
-      });
-
-      habit.dailyCompletionStatus.forEach((recordedAt, completed) {
-        final day = TimeManagementUtil.dateOnly(recordedAt);
-        if (completed &&
-            TimeManagementUtil.isDateInRange(day, range) &&
-            !daysWithDetailedRecords.contains(day)) {
-          counts['unknown'] = counts['unknown']! + 1;
-        }
-      });
-    }
-
-    return [
-      for (final item in definitions)
-        PeriodReviewTimeBucket(
-          key: item.key,
-          label: item.label,
-          recordCount: counts[item.key]!,
-          focusDuration: Duration(
-            microseconds: durationMicroseconds[item.key]!,
-          ),
-        ),
-    ];
+    final progressComparison = second.currentProgress.compareTo(
+      first.currentProgress,
+    );
+    if (progressComparison != 0) return progressComparison;
+    final periodComparison = second.periodOverPeriodDelta.compareTo(
+      first.periodOverPeriodDelta,
+    );
+    if (periodComparison != 0) return periodComparison;
+    final yearComparison = second.yearOverYearDelta.compareTo(
+      first.yearOverYearDelta,
+    );
+    if (yearComparison != 0) return yearComparison;
+    return first.habitId.compareTo(second.habitId);
   }
 
-  String _dayPartKey(int hour) {
-    if (hour < 6) return 'night';
-    if (hour < 12) return 'morning';
-    if (hour < 18) return 'afternoon';
-    return 'evening';
+  int _compareWorstFirst(
+    PeriodReviewHabitData first,
+    PeriodReviewHabitData second,
+  ) {
+    final progressComparison = first.currentProgress.compareTo(
+      second.currentProgress,
+    );
+    if (progressComparison != 0) return progressComparison;
+    final periodComparison = first.periodOverPeriodDelta.compareTo(
+      second.periodOverPeriodDelta,
+    );
+    if (periodComparison != 0) return periodComparison;
+    final yearComparison = first.yearOverYearDelta.compareTo(
+      second.yearOverYearDelta,
+    );
+    if (yearComparison != 0) return yearComparison;
+    return first.habitId.compareTo(second.habitId);
   }
+}
+
+class _HabitProgress {
+  const _HabitProgress({required this.rawProgress, required this.score});
+
+  final double rawProgress;
+  final double score;
 }
