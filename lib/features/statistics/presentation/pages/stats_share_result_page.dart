@@ -328,13 +328,18 @@ class _StatsResultPageState extends State<StatsResultPage> {
     List<Map<String, dynamic>> goalCompletionData,
   ) {
     const maxValue = 1.0;
+    final overachievedGoals = goalCompletionData
+        .where((item) => (item['completionRate'] as double) > maxValue)
+        .toList(growable: false);
     final barGroups = <BarChartGroupData>[
       for (int index = 0; index < goalCompletionData.length; index++)
         BarChartGroupData(
           x: index,
           barRods: [
             BarChartRodData(
-              toY: goalCompletionData[index]['completionRate'] as double,
+              toY: (goalCompletionData[index]['completionRate'] as double)
+                  .clamp(0.0, maxValue)
+                  .toDouble(),
               color: goalCompletionData[index]['color'] as Color,
               width: ScreenUtil().setWidth(20),
               borderRadius: BorderRadius.all(
@@ -443,10 +448,13 @@ class _StatsResultPageState extends State<StatsResultPage> {
                     enabled: true,
                     touchTooltipData: BarTouchTooltipData(
                       getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                        final name = goalCompletionData[group.x]['name'];
+                        final goal = goalCompletionData[group.x];
+                        final name = goal['name'];
                         final percent = (rod.toY * 100).toStringAsFixed(0);
+                        final overachieved =
+                            (goal['completionRate'] as double) > maxValue;
                         return BarTooltipItem(
-                          '$name\n$percent%',
+                          '$name\n$percent%${overachieved ? '\n超额完成' : ''}',
                           TextStyle(
                             color: ThemeHelper.onBackground(context),
                             fontSize:
@@ -462,6 +470,58 @@ class _StatsResultPageState extends State<StatsResultPage> {
             ),
           ),
         ),
+        if (overachievedGoals.isNotEmpty) ...[
+          SizedBox(height: StatsShareResultPageConstants.smallSpacing),
+          Semantics(
+            container: true,
+            label:
+                '超额完成的习惯：${overachievedGoals.map((item) => item['name']).join('、')}',
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: ScreenUtil().setWidth(8),
+              runSpacing: ScreenUtil().setHeight(8),
+              children: [
+                for (final goal in overachievedGoals)
+                  Container(
+                    key: ValueKey('goal-overachievement-${goal['habitId']}'),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: ScreenUtil().setWidth(10),
+                      vertical: ScreenUtil().setHeight(6),
+                    ),
+                    decoration: BoxDecoration(
+                      color: (goal['color'] as Color).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(
+                        ScreenUtil().setWidth(999),
+                      ),
+                      border: Border.all(
+                        color: (goal['color'] as Color).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.workspace_premium_rounded,
+                          size: ScreenUtil().setSp(16),
+                          color: goal['color'] as Color,
+                        ),
+                        SizedBox(width: ScreenUtil().setWidth(5)),
+                        Text(
+                          '${goal['name']} · 超额完成',
+                          style: TextStyle(
+                            fontSize:
+                                AppTypographyConstants.panelSubtitleFontSize,
+                            fontWeight: FontWeight.w700,
+                            color: goal['color'] as Color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

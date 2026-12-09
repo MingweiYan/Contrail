@@ -50,9 +50,10 @@ class PersonalizationProvider extends ChangeNotifier {
         );
       }
     } catch (e) {
-      logger.error('加载周起始日设置失败', e);
+      logger.error('加载个性化设置失败', e);
       // 发生错误时使用默认值
       _weekStartDay = WeekStartDay.monday;
+      _autoSortHabitsByProgress = true;
     }
   }
 

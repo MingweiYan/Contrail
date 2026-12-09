@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:contrail/shared/models/habit.dart';
 import 'package:contrail/shared/models/cycle_type.dart';
+import 'package:contrail/shared/models/goal_type.dart';
 import 'package:contrail/shared/utils/page_layout_constants.dart';
 import 'package:contrail/shared/utils/habit_record_statistics.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 
+/// 趋势统计的范围、分桶和目标公式见 docs/statistics-trend-semantics.md。
 class StatisticsChartAdapter {
   static const double _maxCompletionRate = 100.0;
 
@@ -199,35 +201,55 @@ class StatisticsChartAdapter {
     return spots;
   }
 
-  /// 生成「从 endDate 往前 N 天（含 endDate）」的 X 轴标题列表。
-  /// endDate 默认为今天。传入别的值可显示历史或特定时段。
+  /// 生成趋势图的 X 轴标题列表。
+  /// [range] 未传时，仍按 [endDate]（默认今天）生成最近时间范围。
   /// - week: 7 个标签，每天一个 (M/d)
-  /// - month: 30 个标签，首尾及每 5 天显示 M/d，其余为空字符串
-  /// - year: 12 个标签，代表 endDate 所在月向前 12 个自然月
-  List<String> generateRollingTitles(String timeRange, {DateTime? endDate}) {
-    final now = DateTime.now();
-    final today = TimeManagementUtil.dateOnly(endDate ?? now);
+  /// - month: 按用户设置的每周第一天聚合
+  /// - year: 覆盖所选范围的自然月；首尾月份会裁剪到范围边界
+  List<String> generateRollingTitles(
+    String timeRange, {
+    DateTime? endDate,
+    DateTimeRange? range,
+    WeekStartDay weekStartDay = WeekStartDay.monday,
+  }) {
+    final resolvedRange = _resolveRollingRange(
+      timeRange,
+      endDate: endDate,
+      range: range,
+    );
+    final buckets = _getTrendBuckets(
+      timeRange,
+      resolvedRange,
+      weekStartDay: weekStartDay,
+    );
     final List<String> titles = [];
     if (timeRange == 'week') {
-      for (int i = 0; i < 7; i++) {
-        final date = TimeManagementUtil.addCalendarDays(today, -(6 - i));
+      for (final bucket in buckets) {
+        final date = bucket.start;
         titles.add('${date.month}/${date.day}');
       }
     } else if (timeRange == 'month') {
-      for (int i = 0; i < 30; i++) {
-        final date = TimeManagementUtil.addCalendarDays(today, -(29 - i));
-        // 首尾及每 5 天显示一个，其余留空
-        final showLabel = i == 0 || i == 29 || i % 5 == 0;
-        titles.add(showLabel ? '${date.month}/${date.day}' : '');
+      for (final bucket in buckets) {
+        if (bucket.start.month == bucket.end.month) {
+          titles.add(
+            '${bucket.start.month}/${bucket.start.day}-${bucket.end.day}',
+          );
+        } else {
+          titles.add(
+            '${bucket.start.month}/${bucket.start.day}-${bucket.end.month}/${bucket.end.day}',
+          );
+        }
       }
     } else {
-      // year: endDate 所在月向前 12 个自然月（含该月）
+      // year: 覆盖所选范围的自然月；滚动 365 天通常会跨 13 个自然月。
       // 稀疏显示：首、尾，以及每 2 个月标记一次；
       // 但去掉倒数第二个可见点，避免最后两个标签挤在一起重叠。
       // 只显示月份（如 "4月"），不带年份以避免横向过密。
-      for (int i = 0; i < 12; i++) {
-        final month = DateTime(today.year, today.month - 11 + i, 1);
-        final showLabel = i == 0 || i == 11 || (i % 2 == 0 && i != 10);
+      for (int i = 0; i < buckets.length; i++) {
+        final month = buckets[i].start;
+        final lastIndex = buckets.length - 1;
+        final showLabel =
+            i == 0 || i == lastIndex || (i.isEven && i != lastIndex - 1);
         titles.add(showLabel ? '${month.month}月' : '');
       }
     }
@@ -237,13 +259,13 @@ class StatisticsChartAdapter {
   /// 生成完成率趋势图的横轴标题。
   /// - week: 7 天
   /// - month: 按周分桶
-  /// - year: 12 个月
+  /// - year: 覆盖所选范围的自然月
   List<String> generateCompletionRateTitles(
     String timeRange, {
     required DateTimeRange range,
     WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
-    final buckets = _getCompletionBuckets(
+    final buckets = _getTrendBuckets(
       timeRange,
       range,
       weekStartDay: weekStartDay,
@@ -262,30 +284,36 @@ class StatisticsChartAdapter {
     }).toList();
   }
 
-  /// 生成「从 endDate 往前 N 天（含 endDate）」的数据点。
-  /// endDate 默认为今天。
+  /// 生成指定时间范围的数据点。[range] 未传时按 [endDate] 生成最近范围。
   /// - week: 7 个点，按天取值。
-  /// - month: 30 个点，按天取值。
-  /// - year: 12 个点，按月聚合（endDate 所在月向前 12 个自然月）。
+  /// - month: 按周聚合。
+  /// - year: 按自然月聚合，首尾月份裁剪到所选范围。
   List<FlSpot> generateRollingTrendSpots(
     Habit habit,
     String chartType, // 'count' | 'time'
     String timeRange, { // 'week' | 'month' | 'year'
     DateTime? endDate,
+    DateTimeRange? range,
+    WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
     final now = DateTime.now();
-    final today = TimeManagementUtil.dateOnly(endDate ?? now);
+    final resolvedRange = _resolveRollingRange(
+      timeRange,
+      endDate: endDate,
+      range: range,
+    );
+    final buckets = _getTrendBuckets(
+      timeRange,
+      resolvedRange,
+      weekStartDay: weekStartDay,
+    );
     // 限制未来月份不写数据：以真实今天为上限。
     final realToday = TimeManagementUtil.dateOnly(now);
     final List<FlSpot> spots = [];
 
     // time 类型但不追踪时间：返回等长 0 数据
     if (chartType == 'time' && !habit.trackTime) {
-      final int n = timeRange == 'week'
-          ? 7
-          : timeRange == 'month'
-          ? 30
-          : 12;
+      final int n = buckets.length;
       for (int i = 0; i < n; i++) {
         spots.add(FlSpot(i.toDouble(), 0.0));
       }
@@ -305,8 +333,8 @@ class StatisticsChartAdapter {
     }
 
     if (timeRange == 'week') {
-      for (int i = 0; i < 7; i++) {
-        final date = TimeManagementUtil.addCalendarDays(today, -(6 - i));
+      for (int i = 0; i < buckets.length; i++) {
+        final date = buckets[i].start;
         final dayKey = TimeManagementUtil.dateOnly(date);
         final value = chartType == 'count'
             ? countFor(dayKey)
@@ -314,22 +342,30 @@ class StatisticsChartAdapter {
         spots.add(FlSpot(i.toDouble(), value));
       }
     } else if (timeRange == 'month') {
-      for (int i = 0; i < 30; i++) {
-        final date = TimeManagementUtil.addCalendarDays(today, -(29 - i));
-        final dayKey = TimeManagementUtil.dateOnly(date);
-        final value = chartType == 'count'
-            ? countFor(dayKey)
-            : timeMinutesFor(dayKey);
-        spots.add(FlSpot(i.toDouble(), value));
+      for (int i = 0; i < buckets.length; i++) {
+        double sum = 0;
+        for (
+          DateTime date = buckets[i].start;
+          !date.isAfter(buckets[i].end);
+          date = TimeManagementUtil.addCalendarDays(date, 1)
+        ) {
+          final dayKey = TimeManagementUtil.dateOnly(date);
+          if (dayKey.isAfter(realToday)) break;
+          sum += chartType == 'count'
+              ? countFor(dayKey)
+              : timeMinutesFor(dayKey);
+        }
+        spots.add(FlSpot(i.toDouble(), sum));
       }
     } else {
-      // year: 按月聚合 12 个点，结束月为 today 所在月
-      for (int i = 0; i < 12; i++) {
-        final monthStart = DateTime(today.year, today.month - 11 + i, 1);
-        final monthEnd = DateTime(monthStart.year, monthStart.month + 1, 0);
+      // year: 按自然月聚合，首尾月份裁剪到所选范围。
+      for (int i = 0; i < buckets.length; i++) {
         double sum = 0;
-        for (int d = 1; d <= monthEnd.day; d++) {
-          final dayKey = DateTime(monthStart.year, monthStart.month, d);
+        for (
+          DateTime dayKey = buckets[i].start;
+          !dayKey.isAfter(buckets[i].end);
+          dayKey = TimeManagementUtil.addCalendarDays(dayKey, 1)
+        ) {
           // 只统计到真实今天（含）——避免为未来日期写入 0 遮蔽真实数据
           if (dayKey.isAfter(realToday)) break;
           if (chartType == 'count') {
@@ -351,7 +387,7 @@ class StatisticsChartAdapter {
     required DateTimeRange range,
     WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
-    final buckets = _getCompletionBuckets(
+    final buckets = _getTrendBuckets(
       timeRange,
       range,
       weekStartDay: weekStartDay,
@@ -364,7 +400,6 @@ class StatisticsChartAdapter {
         habit,
         timeRange,
         bucket,
-        range,
         weekStartDay: weekStartDay,
       );
       return FlSpot(index.toDouble(), rate);
@@ -379,23 +414,71 @@ class StatisticsChartAdapter {
     double value,
     String timeRange, {
     DateTime? endDate,
+    DateTimeRange? range,
+    WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
     final unit = chartType == 'count' ? '次' : '分钟';
     final showCompletion = chartType == 'count';
     final completionText = showCompletion ? '完成' : '';
-    final now = DateTime.now();
-    final today = TimeManagementUtil.dateOnly(endDate ?? now);
+    final resolvedRange = _resolveRollingRange(
+      timeRange,
+      endDate: endDate,
+      range: range,
+    );
 
     if (timeRange == 'week') {
-      final date = TimeManagementUtil.addCalendarDays(today, -(6 - x));
+      final date = TimeManagementUtil.addCalendarDays(resolvedRange.start, x);
       return '${date.month}月${date.day}日: $completionText${value.toInt()}$unit';
     } else if (timeRange == 'month') {
-      final date = TimeManagementUtil.addCalendarDays(today, -(29 - x));
-      return '${date.month}月${date.day}日: $completionText${value.toInt()}$unit';
+      final buckets = _getTrendBuckets(
+        timeRange,
+        resolvedRange,
+        weekStartDay: weekStartDay,
+      );
+      if (x < 0 || x >= buckets.length) {
+        return '$completionText${value.toInt()}$unit';
+      }
+      final bucket = buckets[x];
+      final label = bucket.start.month == bucket.end.month
+          ? '${bucket.start.month}/${bucket.start.day}-${bucket.end.day}'
+          : '${bucket.start.month}/${bucket.start.day}-${bucket.end.month}/${bucket.end.day}';
+      return '$label: $completionText${value.toInt()}$unit';
     } else {
-      final month = DateTime(today.year, today.month - 11 + x, 1);
+      final buckets = _getTrendBuckets(
+        timeRange,
+        resolvedRange,
+        weekStartDay: weekStartDay,
+      );
+      if (x < 0 || x >= buckets.length) {
+        return '$completionText${value.toInt()}$unit';
+      }
+      final month = buckets[x].start;
       return '${month.year}/${month.month}: $completionText${value.toInt()}$unit';
     }
+  }
+
+  DateTimeRange _resolveRollingRange(
+    String timeRange, {
+    DateTime? endDate,
+    DateTimeRange? range,
+  }) {
+    if (range != null) {
+      return DateTimeRange(
+        start: TimeManagementUtil.dateOnly(range.start),
+        end: TimeManagementUtil.dateOnly(range.end),
+      );
+    }
+
+    final end = TimeManagementUtil.dateOnly(endDate ?? DateTime.now());
+    final days = switch (timeRange) {
+      'month' => 30,
+      'year' => 365,
+      _ => 7,
+    };
+    return DateTimeRange(
+      start: TimeManagementUtil.addCalendarDays(end, -(days - 1)),
+      end: end,
+    );
   }
 
   /// 生成完成率趋势图 tooltip 文案。
@@ -406,7 +489,7 @@ class StatisticsChartAdapter {
     required DateTimeRange range,
     WeekStartDay weekStartDay = WeekStartDay.monday,
   }) {
-    final buckets = _getCompletionBuckets(
+    final buckets = _getTrendBuckets(
       timeRange,
       range,
       weekStartDay: weekStartDay,
@@ -698,14 +781,13 @@ class StatisticsChartAdapter {
   double _completionRateForBucket(
     Habit habit,
     String timeRange,
-    DateTimeRange bucket,
-    DateTimeRange selectedRange, {
+    DateTimeRange bucket, {
     required WeekStartDay weekStartDay,
   }) {
     final cycleType = habit.cycleType;
     if (timeRange == 'week') {
       final completed = _isCompletedOnDay(habit, bucket.start);
-      return completed ? _maxCompletionRate : 0.0;
+      return _goalCompletionRate(habit, completed ? 1 : 0, 1);
     }
 
     switch (cycleType) {
@@ -722,20 +804,12 @@ class StatisticsChartAdapter {
         );
       case CycleType.monthly:
         if (timeRange == 'month') {
-          return _monthlyCumulativeRateForWeekBucket(
-            habit,
-            bucket,
-            selectedRange: selectedRange,
-          );
+          return _monthlyCumulativeRateForWeekBucket(habit, bucket);
         }
         return _monthlyRateForMonthBucket(habit, bucket);
       case CycleType.annual:
         if (timeRange == 'month') {
-          return _annualCumulativeRateForWeekBucket(
-            habit,
-            bucket,
-            selectedRange: selectedRange,
-          );
+          return _annualCumulativeRateForWeekBucket(habit, bucket);
         }
         return _annualCumulativeRateForMonthBucket(habit, bucket);
       case null:
@@ -747,14 +821,14 @@ class StatisticsChartAdapter {
     final totalDays = _effectiveDayCount(bucket);
     if (totalDays <= 0) return 0.0;
     final completed = _completedDaysInRange(habit, bucket);
-    return _capCompletionRate(completed / totalDays * _maxCompletionRate);
+    return _goalCompletionRate(habit, completed, totalDays);
   }
 
   double _weeklyRateForWeekBucket(Habit habit, DateTimeRange bucket) {
     final target = habit.targetDays ?? 0;
     if (target <= 0) return 0.0;
     final completed = _completedDaysInRange(habit, bucket);
-    return _capCompletionRate(completed / target * _maxCompletionRate);
+    return _goalCompletionRate(habit, completed, target);
   }
 
   double _weeklyAverageRateForMonthBucket(
@@ -764,76 +838,69 @@ class StatisticsChartAdapter {
   }) {
     final target = habit.targetDays ?? 0;
     if (target <= 0) return 0.0;
-    final weeks = _getMonthWeeks(
-      monthBucket.start,
-      monthBucket.end,
-      weekStartDay,
+    final weekSegments = _getTrendBuckets(
+      'month',
+      monthBucket,
+      weekStartDay: weekStartDay,
     );
-    if (weeks.isEmpty) return 0.0;
+    if (weekSegments.isEmpty) return 0.0;
 
     double totalRate = 0.0;
-    int count = 0;
-    for (final week in weeks) {
-      final weekRange = DateTimeRange(
-        start: _maxDate(week['start'] as DateTime, monthBucket.start),
-        end: _minDate(week['end'] as DateTime, monthBucket.end),
+    for (final segment in weekSegments) {
+      final weekStart = TimeManagementUtil.getWeekStartDate(
+        segment.start,
+        weekStartDay: weekStartDay,
       );
-      if (weekRange.end.isBefore(weekRange.start)) continue;
+      final weekRange = DateTimeRange(
+        start: weekStart,
+        end: TimeManagementUtil.addCalendarDays(weekStart, 6),
+      );
       totalRate += _weeklyRateForWeekBucket(habit, weekRange);
-      count++;
     }
-    if (count == 0) return 0.0;
-    return _capCompletionRate(totalRate / count);
+    return _capCompletionRate(totalRate / weekSegments.length);
   }
 
   double _monthlyCumulativeRateForWeekBucket(
     Habit habit,
-    DateTimeRange bucket, {
-    required DateTimeRange selectedRange,
-  }) {
+    DateTimeRange bucket,
+  ) {
     final target = habit.targetDays ?? 0;
     if (target <= 0) return 0.0;
-    final selectedMonthStart = DateTime(
-      selectedRange.end.year,
-      selectedRange.end.month,
-      1,
-    );
-    final selectedMonthEnd = DateTime(
-      selectedRange.end.year,
-      selectedRange.end.month + 1,
-      0,
-    );
-    final effectiveEnd = _minDate(bucket.end, selectedMonthEnd);
-    if (effectiveEnd.isBefore(selectedMonthStart)) return 0.0;
+    // 月视图的每个点表示“截至该周桶末日”的自然月累计进度。
+    // 跨月周以桶末日所在月份为准，因此跨月后会自然重置。
+    final periodEnd = TimeManagementUtil.dateOnly(bucket.end);
+    final periodStart = DateTime(periodEnd.year, periodEnd.month, 1);
     final completed = _completedDaysInRange(
       habit,
-      DateTimeRange(start: selectedMonthStart, end: effectiveEnd),
+      DateTimeRange(start: periodStart, end: periodEnd),
     );
-    return _capCompletionRate(completed / target * _maxCompletionRate);
+    return _goalCompletionRate(habit, completed, target);
   }
 
   double _monthlyRateForMonthBucket(Habit habit, DateTimeRange monthBucket) {
     final target = habit.targetDays ?? 0;
     if (target <= 0) return 0.0;
-    final completed = _completedDaysInRange(habit, monthBucket);
-    return _capCompletionRate(completed / target * _maxCompletionRate);
-  }
-
-  double _annualCumulativeRateForWeekBucket(
-    Habit habit,
-    DateTimeRange bucket, {
-    required DateTimeRange selectedRange,
-  }) {
-    final target = habit.targetDays ?? 0;
-    if (target <= 0) return 0.0;
-    final selectedYearStart = DateTime(selectedRange.end.year, 1, 1);
-    final effectiveEnd = bucket.end;
-    if (effectiveEnd.isBefore(selectedYearStart)) return 0.0;
+    // 月目标按完整自然月评价；最近 365 天首尾的部分月不按天折算目标。
+    final monthStart = DateTime(monthBucket.end.year, monthBucket.end.month, 1);
+    final monthEnd = DateTime(monthStart.year, monthStart.month + 1, 0);
     final completed = _completedDaysInRange(
       habit,
-      DateTimeRange(start: selectedYearStart, end: effectiveEnd),
+      DateTimeRange(start: monthStart, end: monthEnd),
     );
-    return _capCompletionRate(completed / target * _maxCompletionRate);
+    return _goalCompletionRate(habit, completed, target);
+  }
+
+  double _annualCumulativeRateForWeekBucket(Habit habit, DateTimeRange bucket) {
+    final target = habit.targetDays ?? 0;
+    if (target <= 0) return 0.0;
+    // 与月目标一致，每个点以桶末日所在自然年为目标周期，跨年重置。
+    final periodEnd = TimeManagementUtil.dateOnly(bucket.end);
+    final periodStart = DateTime(periodEnd.year, 1, 1);
+    final completed = _completedDaysInRange(
+      habit,
+      DateTimeRange(start: periodStart, end: periodEnd),
+    );
+    return _goalCompletionRate(habit, completed, target);
   }
 
   double _annualCumulativeRateForMonthBucket(
@@ -847,22 +914,26 @@ class StatisticsChartAdapter {
       habit,
       DateTimeRange(start: yearStart, end: monthBucket.end),
     );
-    return _capCompletionRate(completed / target * _maxCompletionRate);
+    return _goalCompletionRate(habit, completed, target);
   }
 
-  List<DateTimeRange> _getCompletionBuckets(
+  /// 趋势图统一分桶：周视图按日、月视图按用户周起始日、年视图按自然月。
+  /// 所有桶都裁剪到 [range]，保证次数、时长、完成率和横轴使用同一范围。
+  List<DateTimeRange> _getTrendBuckets(
     String timeRange,
     DateTimeRange range, {
     required WeekStartDay weekStartDay,
   }) {
+    final rangeStart = TimeManagementUtil.dateOnly(range.start);
+    final rangeEnd = TimeManagementUtil.dateOnly(range.end);
     if (timeRange == 'week') {
       final buckets = <DateTimeRange>[];
       final dayCount = TimeManagementUtil.inclusiveCalendarDayCount(
-        range.start,
-        range.end,
+        rangeStart,
+        rangeEnd,
       );
       for (int i = 0; i < dayCount; i++) {
-        final day = TimeManagementUtil.addCalendarDays(range.start, i);
+        final day = TimeManagementUtil.addCalendarDays(rangeStart, i);
         final date = TimeManagementUtil.dateOnly(day);
         buckets.add(DateTimeRange(start: date, end: date));
       }
@@ -872,25 +943,32 @@ class StatisticsChartAdapter {
     if (timeRange == 'month') {
       final buckets = <DateTimeRange>[];
       DateTime cursor = TimeManagementUtil.getWeekStartDate(
-        range.start,
+        rangeStart,
         weekStartDay: weekStartDay,
       );
-      while (!cursor.isAfter(range.end)) {
+      while (!cursor.isAfter(rangeEnd)) {
         final rawEnd = TimeManagementUtil.addCalendarDays(cursor, 6);
-        final bucketStart = _maxDate(cursor, range.start);
-        final bucketEnd = _minDate(rawEnd, range.end);
+        final bucketStart = _maxDate(cursor, rangeStart);
+        final bucketEnd = _minDate(rawEnd, rangeEnd);
         buckets.add(DateTimeRange(start: bucketStart, end: bucketEnd));
         cursor = TimeManagementUtil.addCalendarDays(rawEnd, 1);
       }
       return buckets;
     }
 
-    final end = range.end;
-    return List.generate(12, (index) {
-      final monthStart = DateTime(end.year, end.month - 11 + index, 1);
+    final buckets = <DateTimeRange>[];
+    DateTime monthStart = DateTime(rangeStart.year, rangeStart.month, 1);
+    while (!monthStart.isAfter(rangeEnd)) {
       final monthEnd = DateTime(monthStart.year, monthStart.month + 1, 0);
-      return DateTimeRange(start: monthStart, end: monthEnd);
-    });
+      buckets.add(
+        DateTimeRange(
+          start: _maxDate(monthStart, rangeStart),
+          end: _minDate(monthEnd, rangeEnd),
+        ),
+      );
+      monthStart = DateTime(monthStart.year, monthStart.month + 1, 1);
+    }
+    return buckets;
   }
 
   bool _isCompletedOnDay(Habit habit, DateTime day) {
@@ -941,6 +1019,15 @@ class StatisticsChartAdapter {
     if (value < 0) return 0.0;
     if (value > _maxCompletionRate) return _maxCompletionRate;
     return value;
+  }
+
+  double _goalCompletionRate(Habit habit, num completed, num target) {
+    if (target <= 0) return 0.0;
+    final progress = completed / target;
+    final rate = habit.goalType == GoalType.negative
+        ? (1 - progress) * _maxCompletionRate
+        : progress * _maxCompletionRate;
+    return _capCompletionRate(rate);
   }
 
   /// 生成饼图数据

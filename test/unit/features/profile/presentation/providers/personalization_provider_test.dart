@@ -102,6 +102,12 @@ void main() {
       });
       final provider3 = PersonalizationProvider();
       expect(await provider3.hasSettings(), true);
+
+      SharedPreferences.setMockInitialValues({
+        'trend_date_range_mode': 'fixed',
+      });
+      final provider4 = PersonalizationProvider();
+      expect(await provider4.hasSettings(), false);
     });
 
     // 测试默认值获取

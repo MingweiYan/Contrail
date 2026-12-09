@@ -1,39 +1,28 @@
 import 'package:flutter/material.dart';
-
-enum PeriodReviewPeriod { week, month, year }
+import 'package:contrail/shared/models/cycle_type.dart';
 
 class PeriodReviewData {
   const PeriodReviewData({
-    required this.period,
-    required this.range,
-    required this.previousRange,
-    required this.totalRecordCount,
-    required this.previousRecordCount,
-    required this.totalFocusDuration,
-    required this.previousFocusDuration,
-    required this.averageFocusDuration,
     required this.habits,
-    required this.weekdayBuckets,
-    required this.dayPartBuckets,
-    required this.goals,
+    required this.bestHabits,
+    required this.worstHabits,
   });
 
-  final PeriodReviewPeriod period;
-  final DateTimeRange range;
-  final DateTimeRange previousRange;
-  final int totalRecordCount;
-  final int previousRecordCount;
-  final Duration totalFocusDuration;
-  final Duration previousFocusDuration;
-  final Duration averageFocusDuration;
   final List<PeriodReviewHabitData> habits;
-  final List<PeriodReviewTimeBucket> weekdayBuckets;
-  final List<PeriodReviewTimeBucket> dayPartBuckets;
-  final List<PeriodReviewGoalData> goals;
+  final List<PeriodReviewHabitData> bestHabits;
+  final List<PeriodReviewHabitData> worstHabits;
 
-  int get recordCountDelta => totalRecordCount - previousRecordCount;
+  double get averageProgress {
+    if (habits.isEmpty) return 0;
+    final total = habits.fold<double>(
+      0,
+      (sum, habit) => sum + habit.currentProgress,
+    );
+    return total / habits.length;
+  }
 
-  Duration get focusDurationDelta => totalFocusDuration - previousFocusDuration;
+  int get overachievedCount =>
+      habits.where((habit) => habit.isOverachieved).length;
 }
 
 class PeriodReviewHabitData {
@@ -41,55 +30,33 @@ class PeriodReviewHabitData {
     required this.habitId,
     required this.name,
     required this.color,
-    required this.tracksTime,
-    required this.recordCount,
-    required this.previousRecordCount,
-    required this.focusDuration,
-    required this.previousFocusDuration,
+    required this.cycleType,
+    required this.currentRange,
+    required this.previousRange,
+    required this.yearAgoRange,
+    required this.currentProgress,
+    required this.previousProgress,
+    required this.yearAgoProgress,
+    required this.isOverachieved,
   });
 
   final String habitId;
   final String name;
   final Color color;
-  final bool tracksTime;
-  final int recordCount;
-  final int previousRecordCount;
-  final Duration focusDuration;
-  final Duration previousFocusDuration;
+  final CycleType cycleType;
+  final DateTimeRange currentRange;
+  final DateTimeRange previousRange;
+  final DateTimeRange yearAgoRange;
+  final double currentProgress;
+  final double previousProgress;
+  final double yearAgoProgress;
+  final bool isOverachieved;
 
-  int get recordCountDelta => recordCount - previousRecordCount;
+  double get periodOverPeriodDelta => currentProgress - previousProgress;
 
-  Duration get focusDurationDelta => focusDuration - previousFocusDuration;
-}
+  double get yearOverYearDelta => currentProgress - yearAgoProgress;
 
-class PeriodReviewTimeBucket {
-  const PeriodReviewTimeBucket({
-    required this.key,
-    required this.label,
-    required this.recordCount,
-    required this.focusDuration,
-  });
-
-  final String key;
-  final String label;
-  final int recordCount;
-  final Duration focusDuration;
-}
-
-class PeriodReviewGoalData {
-  const PeriodReviewGoalData({
-    required this.habitId,
-    required this.name,
-    required this.color,
-    required this.completionRate,
-    required this.previousCompletionRate,
-  });
-
-  final String habitId;
-  final String name;
-  final Color color;
-  final double completionRate;
-  final double previousCompletionRate;
-
-  double get completionRateDelta => completionRate - previousCompletionRate;
+  bool get comparisonsShareBaseline =>
+      previousRange.start == yearAgoRange.start &&
+      previousRange.end == yearAgoRange.end;
 }

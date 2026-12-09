@@ -1,5 +1,4 @@
 import 'package:go_router/go_router.dart';
-import 'package:contrail/features/statistics/domain/models/period_review_data.dart';
 import 'package:contrail/features/statistics/presentation/pages/period_review_page.dart';
 import 'package:contrail/features/statistics/presentation/pages/statistics_page.dart';
 import 'package:contrail/features/statistics/presentation/pages/stats_share_result_page.dart'
@@ -14,15 +13,7 @@ class StatisticsRoutes {
     GoRoute(path: root, builder: (context, state) => StatisticsPage()),
     GoRoute(
       path: review,
-      builder: (context, state) {
-        final extra = state.extra as Map<String, dynamic>?;
-        return PeriodReviewPage(
-          initialPeriod: _parseReviewPeriod(extra?['periodType'] as String?),
-          initialAnchor: DateTime.tryParse(
-            extra?['anchorDate'] as String? ?? '',
-          ),
-        );
-      },
+      builder: (context, state) => const PeriodReviewPage(),
     ),
     GoRoute(
       path: result,
@@ -42,12 +33,4 @@ class StatisticsRoutes {
       },
     ),
   ];
-
-  static PeriodReviewPeriod _parseReviewPeriod(String? value) {
-    return switch (value) {
-      'month' => PeriodReviewPeriod.month,
-      'year' => PeriodReviewPeriod.year,
-      _ => PeriodReviewPeriod.week,
-    };
-  }
 }

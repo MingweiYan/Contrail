@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:contrail/shared/utils/time_management_util.dart';
 
 class BaseStatsProvider with ChangeNotifier {
+  BaseStatsProvider({bool defaultToRecentWindow = false})
+    : _defaultToRecentWindow = defaultToRecentWindow,
+      _isRollingWindow = defaultToRecentWindow;
+
+  final bool _defaultToRecentWindow;
   int _selectedYear = DateTime.now().year;
   int _selectedMonth = DateTime.now().month;
   int _selectedWeek = TimeManagementUtil.getWeekNumber(
@@ -10,8 +15,8 @@ class BaseStatsProvider with ChangeNotifier {
   );
   String _selectedPeriod = 'week'; // 'week', 'month', 'year'
   // 当前是否为「最近 N」滚动窗口模式（end = 今天）。
-  // 仅当用户在当前自然周期上按「下一周期」时进入，继续按「上一周期」返回到当前自然周期。
-  bool _isRollingWindow = false;
+  // 趋势页默认进入此模式；习惯详情等页面仍保持原有自然周期默认值。
+  bool _isRollingWindow;
 
   // Getters
   int get selectedYear => _selectedYear;
@@ -49,8 +54,11 @@ class BaseStatsProvider with ChangeNotifier {
   void setSelectedPeriod(String period) {
     if (['week', 'month', 'year'].contains(period)) {
       _selectedPeriod = period;
-      // 切换维度时重置滚动窗口状态，回到对应的自然周期
-      _isRollingWindow = false;
+      // 切换维度时回到该页面约定的默认状态。
+      _isRollingWindow = _defaultToRecentWindow;
+      if (_defaultToRecentWindow) {
+        _selectCurrentNaturalPeriod();
+      }
       notifyListeners();
     }
   }
@@ -185,6 +193,12 @@ class BaseStatsProvider with ChangeNotifier {
 
   /// 重置到当前时间
   void resetToCurrentTime() {
+    _selectCurrentNaturalPeriod();
+    _isRollingWindow = _defaultToRecentWindow;
+    notifyListeners();
+  }
+
+  void _selectCurrentNaturalPeriod() {
     final now = DateTime.now();
     _selectedYear = now.year;
     _selectedMonth = now.month;
@@ -192,8 +206,6 @@ class BaseStatsProvider with ChangeNotifier {
       now,
       weekStartDay: WeekStartDay.monday,
     );
-    _isRollingWindow = false;
-    notifyListeners();
   }
 
   /// 是否允许往未来方向推进一个时间单位（周/月/年）。
@@ -276,6 +288,25 @@ class BaseStatsProvider with ChangeNotifier {
           weekStartDay: WeekStartDay.monday,
         );
     }
+  }
+
+  /// 获取趋势视图当前应展示的日期范围。
+  /// 滚动窗口始终以今天为结尾；历史状态返回完整自然周、月或年。
+  DateTimeRange getTrendDateRange() {
+    if (!_isRollingWindow) {
+      return getSelectedDateRange();
+    }
+
+    final today = TimeManagementUtil.dateOnly(DateTime.now());
+    final days = switch (_selectedPeriod) {
+      'month' => 30,
+      'year' => 365,
+      _ => 7,
+    };
+    return DateTimeRange(
+      start: TimeManagementUtil.addCalendarDays(today, -(days - 1)),
+      end: today,
+    );
   }
 
   /// 获取图表/趋势要使用的日期范围。

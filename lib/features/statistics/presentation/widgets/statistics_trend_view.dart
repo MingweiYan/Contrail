@@ -42,7 +42,7 @@ class StatisticsTrendView extends StatelessWidget {
   Widget _buildPeriodSwipeSurface({
     required Key key,
     required Widget child,
-    required VoidCallback onPrevious,
+    required VoidCallback? onPrevious,
     required VoidCallback? onNext,
   }) {
     var dragDistance = 0.0;
@@ -65,7 +65,7 @@ class StatisticsTrendView extends StatelessWidget {
         if (gestureDelta > 0) {
           onNext?.call();
         } else if (gestureDelta < 0) {
-          onPrevious();
+          onPrevious?.call();
         }
       },
       child: child,
@@ -74,13 +74,7 @@ class StatisticsTrendView extends StatelessWidget {
 
   Widget _buildTrendControls(BuildContext context) {
     final period = statisticsProvider.trendSelectedPeriod;
-    final isRolling = statisticsProvider.isRollingWindow;
-    final int days = period == 'week'
-        ? 7
-        : period == 'month'
-        ? 30
-        : 365;
-    final range = statisticsProvider.getRollingDateRange();
+    final range = statisticsProvider.getTrendDateRange();
     final start = range.start;
     final end = range.end;
     final String rangeText = period == 'year'
@@ -120,9 +114,9 @@ class StatisticsTrendView extends StatelessWidget {
                     ),
                     SizedBox(height: ScreenUtil().setHeight(3)),
                     Text(
-                      isRolling
+                      statisticsProvider.isRollingWindow
                           ? '$rangeText · 持续更新'
-                          : '$rangeText · $days 天窗口',
+                          : '$rangeText · 固定周期',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: AppTypographyConstants.chartLegendFontSize,
@@ -270,7 +264,7 @@ class StatisticsTrendView extends StatelessWidget {
     return StatisticsChartWidget(
       habits: habits,
       selectedPeriod: statisticsProvider.trendSelectedPeriod,
-      rollingRange: statisticsProvider.getRollingDateRange(),
+      rollingRange: statisticsProvider.getTrendDateRange(),
       isHabitVisible: isHabitVisible,
       weekStartDay: Provider.of<PersonalizationProvider>(
         context,
